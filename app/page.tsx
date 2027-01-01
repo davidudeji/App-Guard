@@ -3,336 +3,211 @@
 import Link from "next/link";
 import {
   ArrowRight,
-  Check,
+  AppWindow,
   ChevronRight,
   CircleAlert,
-  ClipboardCheck,
-  FileSearch,
-  GitCompareArrows,
-  LockKeyhole,
-  Menu,
-  ScanLine,
+  LoaderCircle,
+  RefreshCcw,
   ShieldCheck,
-  X,
+  Wrench,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { apiRequest } from "./lib/api";
 
-const workflow = [
-  {
-    number: "01",
-    title: "Analyse the APK",
-    text: "Upload an authorised Android application and start a static-analysis scan.",
-  },
-  {
-    number: "02",
-    title: "Review the evidence",
-    text: "Inspect the observed artefact, confidence, provenance, and limitations.",
-  },
-  {
-    number: "03",
-    title: "Retest the change",
-    text: "Compare the updated APK and record whether the finding was fixed or remains.",
-  },
-];
-
-const evidenceRows = [
-  { grade: "Confirmed", detail: "Supported by direct, relevant evidence", tone: "confirmed" },
-  { grade: "Probable", detail: "Strong indicator with contextual uncertainty", tone: "probable" },
-  { grade: "Potential", detail: "Possible weakness requiring review", tone: "potential" },
-  { grade: "Unknown", detail: "Evidence is insufficient or inconclusive", tone: "unknown" },
-];
+type Workspace = { id: string; name: string };
+type Application = { id: string; name: string; status: string; _count?: { versions: number; findings: number } };
 
 export default function Home() {
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [demoTab, setDemoTab] = useState<"finding" | "evidence" | "retest">("finding");
+  const [loading, setLoading] = useState(true);
+  const [authenticated, setAuthenticated] = useState(true);
+  const [workspaceName, setWorkspaceName] = useState("");
+  const [applications, setApplications] = useState<Application[]>([]);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<Workspace[]>("workspaces?page=1&pageSize=100")
+      .then(async (workspaces) => {
+        if (!active) return;
+        if (!workspaces[0]) {
+          setWorkspaceName("No workspace");
+          setApplications([]);
+          return;
+        }
+        setWorkspaceName(workspaces[0].name);
+        const result = await apiRequest<Application[]>(
+          `workspaces/${workspaces[0].id}/applications?page=1&pageSize=100`,
+        );
+        if (active) setApplications(result);
+      })
+      .catch((cause: unknown) => {
+        if (!active) return;
+        const message = cause instanceof Error ? cause.message : "The dashboard could not be loaded.";
+        setError(message);
+        setAuthenticated(!/sign in|authentication_required/i.test(message));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const findingCount = applications.reduce((total, app) => total + (app._count?.findings ?? 0), 0);
+
+  if (!authenticated) {
+    return (
+      <div className="page">
+        <section className="module-empty">
+          <div className="module-empty-inner">
+            <div className="module-empty-icon"><ShieldCheck size={22} /></div>
+            <h2>Sign in to view your security overview</h2>
+            <p>Your applications and findings are private to your workspace.</p>
+            <Link className="button button-primary" href="/login">Sign in</Link>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
-    <div className="landing">
-      <header className="landing-nav">
-        <Link className="landing-brand" href="/" aria-label="AppGuard home">
-          <span className="landing-brand-mark"><ShieldCheck size={19} strokeWidth={2.2} /></span>
-          <span>AppGuard</span>
-        </Link>
-        <nav className="landing-links" aria-label="Primary navigation">
-          <a href="#workflow">How it works</a>
-          <a href="#evidence">Evidence</a>
-          <a href="#teams">For teams</a>
-          <a href="#method">Method</a>
-        </nav>
-        <div className="landing-nav-actions">
-          <Link className="landing-sign-in" href="/login">Sign in</Link>
-          <Link className="landing-start" href="/login">
-            Start free <ArrowRight size={15} />
+    <div className="page dashboard-page">
+      <div className="page-header">
+        <div>
+          <p className="eyebrow">Security overview</p>
+          <h1>{workspaceName || "Security overview"}</h1>
+          <p>Monitor application security, review evidence, and track verified fixes.</p>
+        </div>
+        <div className="page-actions">
+          <Link className="button button-secondary" href="/findings">View findings</Link>
+          <Link className="button button-primary" href="/applications">
+            <AppWindow size={16} /> Add application
           </Link>
         </div>
-        <button
-          className="landing-menu"
-          type="button"
-          aria-label={mobileOpen ? "Close navigation" : "Open navigation"}
-          aria-expanded={mobileOpen}
-          onClick={() => setMobileOpen((open) => !open)}
-        >
-          {mobileOpen ? <X size={20} /> : <Menu size={20} />}
-        </button>
-        {mobileOpen && (
-          <nav className="landing-mobile-menu" aria-label="Mobile navigation">
-            <a href="#workflow" onClick={() => setMobileOpen(false)}>How it works</a>
-            <a href="#evidence" onClick={() => setMobileOpen(false)}>Evidence</a>
-            <a href="#teams" onClick={() => setMobileOpen(false)}>For teams</a>
-            <a href="#method" onClick={() => setMobileOpen(false)}>Method</a>
-            <Link href="/login" onClick={() => setMobileOpen(false)}>Sign in</Link>
-            <Link className="landing-start" href="/login" onClick={() => setMobileOpen(false)}>Start free</Link>
-          </nav>
-        )}
-      </header>
+      </div>
 
-      <main>
-        <section className="landing-hero" aria-labelledby="landing-title">
-          <div className="hero-copy">
-            <p className="hero-kicker">Android security assurance</p>
-            <h1 id="landing-title">Verify the fix, not just the finding.</h1>
-            <p className="hero-lead">
-              Turn Android APK analysis into evidence-backed remediation and measurable improvement.
-            </p>
-            <div className="hero-actions">
-              <Link className="hero-primary" href="/login">
-                Analyse an authorised APK <ArrowRight size={17} />
-              </Link>
-              <a className="hero-secondary" href="#workflow">See the workflow</a>
-            </div>
-            <p className="hero-limit">Free access for evaluation. Analyse only APKs you are authorised to test.</p>
+      {error && <p className="form-message form-message-error" role="alert">{error}</p>}
+
+      <section className="metric-grid" aria-label="Security metrics">
+        <article className="metric-card">
+          <div className="metric-top">
+            <span className="metric-label">Applications monitored</span>
+            <span className="metric-icon metric-icon-blue"><AppWindow size={15} /></span>
           </div>
+          <strong className="metric-value">{loading ? "—" : applications.length}</strong>
+          <span className="metric-detail">Active workspace applications</span>
+        </article>
+        <article className="metric-card">
+          <div className="metric-top">
+            <span className="metric-label">Open findings</span>
+            <span className="metric-icon metric-icon-red"><CircleAlert size={15} /></span>
+          </div>
+          <strong className="metric-value">{loading ? "—" : applications.length ? findingCount : 0}</strong>
+          <span className="metric-detail">Persistent findings requiring action</span>
+        </article>
+        <article className="metric-card">
+          <div className="metric-top">
+            <span className="metric-label">Critical and high</span>
+            <span className="metric-icon metric-icon-amber"><ShieldCheck size={15} /></span>
+          </div>
+          <strong className="metric-value">—</strong>
+          <span className="metric-detail">Requires severity data</span>
+        </article>
+        <article className="metric-card">
+          <div className="metric-top">
+            <span className="metric-label">Verified fixes</span>
+            <span className="metric-icon metric-icon-green"><ShieldCheck size={15} /></span>
+          </div>
+          <strong className="metric-value">—</strong>
+          <span className="metric-detail">Available after verification data is connected</span>
+        </article>
+      </section>
 
-          <div className="hero-product" aria-label="AppGuard finding review example">
-            <div className="product-window-bar">
-              <div className="window-dots" aria-hidden="true"><span /><span /><span /></div>
-              <span>app-release.apk</span>
-              <span className="example-label">Example</span>
-            </div>
-            <div className="product-layout">
-              <aside className="product-sidebar" aria-label="Example scan sections">
-                <div className="product-app"><ShieldCheck size={16} /> Shop app</div>
-                <button className={demoTab === "finding" ? "active" : ""} type="button" onClick={() => setDemoTab("finding")}>
-                  <CircleAlert size={15} /> Finding
-                </button>
-                <button className={demoTab === "evidence" ? "active" : ""} type="button" onClick={() => setDemoTab("evidence")}>
-                  <FileSearch size={15} /> Evidence
-                </button>
-                <button className={demoTab === "retest" ? "active" : ""} type="button" onClick={() => setDemoTab("retest")}>
-                  <GitCompareArrows size={15} /> Retest
-                </button>
-              </aside>
-              <div className="product-content">
-                {demoTab === "finding" && (
-                  <>
-                    <div className="finding-head">
-                      <div>
-                        <span className="finding-status">Potential weakness</span>
-                        <h2>Network trust configuration</h2>
-                      </div>
-                      <span className="confidence-tag">High confidence</span>
-                    </div>
-                    <div className="finding-detail">
-                      <div>
-                        <span>Observed in</span>
-                        <strong>network_security_config.xml</strong>
-                      </div>
-                      <div>
-                        <span>Review state</span>
-                        <strong>Needs context</strong>
-                      </div>
-                    </div>
-                    <div className="code-line"><span>trust-anchors</span><b>certificates=&quot;user&quot;</b></div>
-                  </>
-                )}
-                {demoTab === "evidence" && (
-                  <>
-                    <div className="finding-head">
-                      <div>
-                        <span className="finding-status">Evidence grade</span>
-                        <h2>Probable</h2>
-                      </div>
-                      <span className="confidence-tag">Static analysis</span>
-                    </div>
-                    <div className="evidence-card">
-                      <FileSearch size={18} />
-                      <div>
-                        <strong>Configuration found</strong>
-                        <p>The application declares a user certificate trust anchor. Runtime use remains to be assessed.</p>
-                      </div>
-                    </div>
-                  </>
-                )}
-                {demoTab === "retest" && (
-                  <>
-                    <div className="finding-head">
-                      <div>
-                        <span className="finding-status">Version comparison</span>
-                        <h2>Retest pending</h2>
-                      </div>
-                      <span className="confidence-tag">v1.8 → v1.9</span>
-                    </div>
-                    <div className="retest-flow">
-                      <div><span>Previous</span><strong>Observed</strong></div>
-                      <ChevronRight size={16} />
-                      <div><span>Updated</span><strong>Needs retest</strong></div>
-                    </div>
-                  </>
-                )}
+      {loading ? (
+        <div className="loading-state" role="status"><LoaderCircle size={20} className="spin" /> Loading overview...</div>
+      ) : (
+        <>
+          <div className="dashboard-grid">
+            <section className="panel severity-panel">
+              <div className="panel-header">
+                <div><h2>Findings by severity</h2><p>Current open findings</p></div>
+                <Link href="/findings">View findings <ArrowRight size={13} /></Link>
               </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="landing-proof" id="workflow" aria-labelledby="workflow-heading">
-          <div className="section-heading">
-            <p>One repeatable workflow</p>
-            <h2 id="workflow-heading">Finding to verified fix</h2>
-          </div>
-          <div className="workflow-grid">
-            {workflow.map((item) => (
-              <article className="workflow-card" key={item.number}>
-                <span className="workflow-number">{item.number}</span>
-                <h3>{item.title}</h3>
-                <p>{item.text}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section className="evidence-section" id="evidence" aria-labelledby="evidence-heading">
-          <div className="evidence-copy">
-            <p className="section-kicker">Evidence over noise</p>
-            <h2 id="evidence-heading">A warning is not the conclusion.</h2>
-            <p>
-              Separate what a scanner observed from whether the issue is confirmed, the surrounding
-              context, and the work required to resolve it.
-            </p>
-            <Link className="text-link" href="/login">Review a finding <ArrowRight size={15} /></Link>
-          </div>
-          <div className="evidence-board">
-            {evidenceRows.map((row) => (
-              <div className="evidence-row" key={row.grade}>
-                <span className={`evidence-dot ${row.tone}`} />
-                <strong>{row.grade}</strong>
-                <p>{row.detail}</p>
+              <div className="empty-panel">
+                <div className="empty-icon">—</div>
+                <strong>Severity breakdown unavailable</strong>
+                <p>Connect finding detail data to show severity counts.</p>
               </div>
-            ))}
-          </div>
-        </section>
+            </section>
 
-        <section className="remediation-section" aria-labelledby="remediation-heading">
-          <div className="remediation-window">
-            <div className="remediation-title">
-              <div>
-                <span>Retest history</span>
-                <h3>Certificate trust review</h3>
+            <section className="panel">
+              <div className="panel-header">
+                <div><h2>Evidence distribution</h2><p>E0–E3 describes evidence strength, not severity.</p></div>
+                <Link href="/findings">Filter <ArrowRight size={13} /></Link>
               </div>
-              <span className="inconclusive">Inconclusive</span>
-            </div>
-            <div className="version-row">
-              <div className="version">
-                <span>Before</span>
-                <strong>v1.8</strong>
+              <div className="empty-panel compact">
+                <div className="empty-icon">E</div>
+                <strong>Evidence grades unavailable</strong>
+                <p>Evidence counts appear after findings are returned.</p>
               </div>
-              <div className="version-track"><span /></div>
-              <div className="version">
-                <span>After</span>
-                <strong>v1.9</strong>
+            </section>
+
+            <section className="panel attention-panel-main">
+              <div className="panel-header">
+                <div><h2>Recent scans</h2><p>Latest persisted scan activity</p></div>
+                <Link href="/scans">View all <ArrowRight size={13} /></Link>
               </div>
-            </div>
-            <div className="retest-result">
-              <ClipboardCheck size={18} />
-              <p><strong>Result not assumed.</strong> Equivalent testing conditions and remaining uncertainty are recorded with the update.</p>
-            </div>
-          </div>
-          <div className="remediation-copy">
-            <p className="section-kicker">Verified improvement</p>
-            <h2 id="remediation-heading">Retest. Compare. Record.</h2>
-            <p>
-              AppGuard tracks remediated findings across application versions so a disappearing alert
-              never stands in for proof.
-            </p>
-            <ul>
-              <li><Check size={15} /> Fixed, unresolved, or inconclusive states</li>
-              <li><Check size={15} /> Version-to-version comparison</li>
-              <li><Check size={15} /> Testing conditions alongside results</li>
-            </ul>
-          </div>
-        </section>
+              <div className="empty-panel compact">
+                <div className="empty-icon"><RefreshCcw size={16} /></div>
+                <strong>No recent scans</strong>
+                <p>Completed and queued scan stages will appear here.</p>
+              </div>
+            </section>
 
-        <section className="teams-section" id="teams" aria-labelledby="teams-heading">
-          <div className="section-heading teams-heading">
-            <p>Built for the work around the scan</p>
-            <h2 id="teams-heading">One review language for your team</h2>
-          </div>
-          <div className="audience-grid">
-            <article>
-              <span className="audience-number">01</span>
-              <h3>Independent developers</h3>
-              <p>Understand APK findings and prepare changes before release.</p>
-              <Link href="/login">Start with an APK <ArrowRight size={14} /></Link>
-            </article>
-            <article>
-              <span className="audience-number">02</span>
-              <h3>Agencies</h3>
-              <p>Standardise evidence, reporting, and remediation across client reviews.</p>
-              <Link href="/login">Request a walkthrough <ArrowRight size={14} /></Link>
-            </article>
-            <article>
-              <span className="audience-number">03</span>
-              <h3>Engineering teams</h3>
-              <p>Assign findings, track work, and compare application versions.</p>
-              <Link href="/login">Start a team trial <ArrowRight size={14} /></Link>
-            </article>
-          </div>
-        </section>
+            <section className="panel">
+              <div className="panel-header">
+                <div><h2>Remediation progress</h2><p>Canonical task states</p></div>
+                <Link href="/remediation">View tasks <ArrowRight size={13} /></Link>
+              </div>
+              <div className="remediation-state">
+                <div><span>Open</span><strong>—</strong></div>
+                <div><span>In progress</span><strong>—</strong></div>
+                <div><span>Ready to verify</span><strong>—</strong></div>
+                <div><span>Verified</span><strong>—</strong></div>
+              </div>
+            </section>
 
-        <section className="method-section" id="method" aria-labelledby="method-heading">
-          <div className="method-copy">
-            <p className="section-kicker">Clear limits</p>
-            <h2 id="method-heading">Show the evidence. Name the uncertainty.</h2>
+            <section className="panel attention-panel">
+              <div className="panel-header">
+                <div><h2>Items requiring attention</h2><p>Prioritized by risk and missing action</p></div>
+                <Link href="/findings">View all <ArrowRight size={13} /></Link>
+              </div>
+              {applications.length === 0 ? (
+                <div className="empty-panel compact">
+                  <div className="empty-icon"><Wrench size={16} /></div>
+                  <strong>No applications yet</strong>
+                  <p>Add an application and upload an authorized APK to begin the review workflow.</p>
+                </div>
+              ) : (
+                <div className="attention-list">
+                  {applications.slice(0, 5).map((application) => (
+                    <div className="attention-row" key={application.id}>
+                      <span className="severity-dot dot-high" />
+                      <div className="attention-copy">
+                        <strong>{application.name}</strong>
+                        <span>{application._count?.findings ?? 0} persistent findings reported</span>
+                      </div>
+                      <span className="attention-status">{application.status.toLowerCase()}</span>
+                      <ChevronRight size={15} aria-hidden="true" />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
           </div>
-          <div className="method-grid">
-            <article>
-              <ScanLine size={21} />
-              <h3>Static analysis</h3>
-              <p>Reports what the analysis methods observed in the submitted APK and its artefacts.</p>
-            </article>
-            <article>
-              <LockKeyhole size={21} />
-              <h3>Testing scope</h3>
-              <p>Record conditions and limitations instead of presenting every indicator as confirmed.</p>
-            </article>
-            <article>
-              <GitCompareArrows size={21} />
-              <h3>Retest outcomes</h3>
-              <p>Distinguish fixed, unresolved, and inconclusive after a meaningful comparison.</p>
-            </article>
-          </div>
-        </section>
-
-        <section className="activation-section" aria-labelledby="activation-heading">
-          <div>
-            <p className="section-kicker">Start with a real review</p>
-            <h2 id="activation-heading">From upload to evidence trail.</h2>
-          </div>
-          <ol>
-            <li><span>1</span> Register an application</li>
-            <li><span>2</span> Analyse an authorised APK</li>
-            <li><span>3</span> Review and retest the change</li>
-          </ol>
-        </section>
-      </main>
-
-      <footer className="landing-footer">
-        <Link className="landing-brand" href="/">
-          <span className="landing-brand-mark"><ShieldCheck size={19} strokeWidth={2.2} /></span>
-          <span>AppGuard</span>
-        </Link>
-        <p>Android application security assurance</p>
-        <Link className="landing-start" href="/login">Start free <ArrowRight size={15} /></Link>
-      </footer>
+        </>
+      )}
     </div>
   );
 }

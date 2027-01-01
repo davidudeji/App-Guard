@@ -68,7 +68,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [securityOpen, setSecurityOpen] = useState(true);
   const [workspaceOpen, setWorkspaceOpen] = useState(true);
 
-  if (pathname === "/") {
+  if (pathname === "/login") {
     return <>{children}</>;
   }
 
