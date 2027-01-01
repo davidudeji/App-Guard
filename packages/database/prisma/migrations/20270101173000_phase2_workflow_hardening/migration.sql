@@ -1,10 +1,3 @@
-ALTER TABLE "artifact_uploads"
-ADD COLUMN "idempotencyKey" VARCHAR(128),
-ADD COLUMN "requestHash" VARCHAR(64);
-
-CREATE UNIQUE INDEX "artifact_uploads_workspaceId_idempotencyKey_key"
-ON "artifact_uploads"("workspaceId", "idempotencyKey");
-
 CREATE TABLE "finding_comments" (
     "id" UUID NOT NULL,
     "findingId" UUID NOT NULL,
@@ -27,3 +20,21 @@ ALTER TABLE "finding_comments"
 ADD CONSTRAINT "finding_comments_authorId_fkey"
 FOREIGN KEY ("authorId") REFERENCES "users"("id")
 ON DELETE RESTRICT ON UPDATE CASCADE;
+
+INSERT INTO "taxonomy_versions" ("id", "name", "version", "createdAt")
+VALUES (
+    'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+    'APPGUARD-CORE',
+    '1.0',
+    CURRENT_TIMESTAMP
+)
+ON CONFLICT ("name", "version") DO NOTHING;
+
+INSERT INTO "security_codes" ("id", "taxonomyVersionId", "code", "title")
+VALUES (
+    'ffffffff-ffff-4fff-8fff-ffffffffffff',
+    'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+    'APPGUARD-UNKNOWN',
+    'Unclassified finding'
+)
+ON CONFLICT ("taxonomyVersionId", "code") DO NOTHING;

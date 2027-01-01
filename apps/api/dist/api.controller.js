@@ -1118,6 +1118,29 @@ let ApiController = class ApiController {
         await this.audit(workspaceId, user.id, "finding.comment.created", "finding_comment", comment.id, request.id, { findingId });
         return comment;
     }
+    async findingComments(user, workspaceId, findingId, query) {
+        await this.tenant(user.id, workspaceId);
+        uuid(findingId, "findingId");
+        const finding = await this.db.finding.findFirst({
+            where: { id: findingId, workspaceId },
+            select: { id: true },
+        });
+        if (!finding)
+            missing();
+        const { page, pageSize } = pageParams(query);
+        const where = { findingId };
+        const [items, total] = await this.db.$transaction([
+            this.db.findingComment.findMany({
+                where,
+                orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+                skip: (page - 1) * pageSize,
+                take: pageSize,
+                include: { author: { select: { id: true, name: true } } },
+            }),
+            this.db.findingComment.count({ where }),
+        ]);
+        return pageResult(items, page, pageSize, total);
+    }
     async createRemediation(user, workspaceId, findingId, dto, request) {
         await this.tenant(user.id, workspaceId, true);
         uuid(findingId, "findingId");
@@ -1533,6 +1556,39 @@ let ApiController = class ApiController {
                                 data: { findingId: finding.id, changeType: "finding.reopened_by_scan", previous: { status: priorStatus }, next: { status: "OPEN", scanId } },
                             });
                         }
+                    }
+                    const taxonomy = await tx.taxonomyVersion.upsert({
+                        where: { name_version: { name: "APPGUARD-CORE", version: "1.0" } },
+                        create: { name: "APPGUARD-CORE", version: "1.0" },
+                        update: {},
+                    });
+                    const codeNames = item.primaryCode
+                        ? [item.primaryCode, ...item.secondaryCodes]
+                        : ["APPGUARD-UNKNOWN"];
+                    for (const codeName of [...new Set(codeNames)].slice(0, 11)) {
+                        const securityCode = await tx.securityCode.upsert({
+                            where: { taxonomyVersionId_code: { taxonomyVersionId: taxonomy.id, code: codeName } },
+                            create: { taxonomyVersionId: taxonomy.id, code: codeName, title: codeName === "APPGUARD-UNKNOWN" ? "Unclassified finding" : codeName },
+                            update: {},
+                        });
+                        await tx.findingCodeAssignment.upsert({
+                            where: {
+                                findingId_securityCodeId_source: {
+                                    findingId: finding.id,
+                                    securityCodeId: securityCode.id,
+                                    source: "ENGINE",
+                                },
+                            },
+                            create: {
+                                findingId: finding.id,
+                                securityCodeId: securityCode.id,
+                                source: "ENGINE",
+                                confidence: item.confidence ?? null,
+                            },
+                            update: {
+                                confidence: item.confidence ?? null,
+                            },
+                        });
                     }
                     const occurrenceKey = (0, security_1.sha256)(`${item.engineName}\0${item.ruleId}\0${item.location ?? ""}`).slice(0, 64);
                     const occurrence = await tx.scanFinding.upsert({
@@ -2049,6 +2105,16 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], ApiController.prototype, "addFindingComment", null);
 __decorate([
+    (0, common_1.Get)("workspaces/:workspaceId/findings/:findingId/comments"),
+    __param(0, (0, http_1.CurrentUser)()),
+    __param(1, (0, common_1.Param)("workspaceId")),
+    __param(2, (0, common_1.Param)("findingId")),
+    __param(3, (0, common_1.Query)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, String, Object]),
+    __metadata("design:returntype", Promise)
+], ApiController.prototype, "findingComments", null);
+__decorate([
     (0, common_1.Post)("workspaces/:workspaceId/findings/:findingId/remediations"),
     __param(0, (0, http_1.CurrentUser)()),
     __param(1, (0, common_1.Param)("workspaceId")),
@@ -2272,16 +2338,22 @@ function normalizeWorkerFinding(input, packageName) {
     if (!PROFILE_ENGINES.has(engineName))
         bad("Worker submitted an unsupported engine.");
     const ruleId = requiredString("ruleId", 120);
-    const title = requiredString("title", 255);
-    const description = requiredString("description", 4000);
+    const title = (0, security_1.redactSensitiveText)(requiredString("title", 255), 255);
+    const description = (0, security_1.redactSensitiveText)(requiredString("description", 4000), 4000);
+    const primaryCode = item.primaryCode === undefined ? undefined : cleanText(String(item.primaryCode), 40).toUpperCase();
+    const secondaryCodes = item.secondaryCodes === undefined
+        ? []
+        : Array.isArray(item.secondaryCodes)
+            ? item.secondaryCodes.map((code) => cleanText(String(code), 40).toUpperCase()).slice(0, 10)
+            : (() => { bad("Worker secondaryCodes must be an array."); })();
     const severity = parseSeverity(String(item.severity));
     const exploitability = item.exploitability === undefined ? "UNKNOWN" : String(item.exploitability);
     if (!["CONFIRMED", "CONDITIONAL", "UNKNOWN"].includes(exploitability))
         bad("Unsupported exploitability.");
     const validationStatus = item.validationStatus === undefined ? "POTENTIAL" : String(item.validationStatus);
     const validValidation = parseValidationStatus(validationStatus);
-    const component = item.component === undefined ? undefined : cleanText(String(item.component), 255);
-    const location = item.location === undefined ? undefined : cleanText(String(item.location), 500);
+    const component = item.component === undefined ? undefined : (0, security_1.redactSensitiveText)(String(item.component), 255);
+    const location = item.location === undefined ? undefined : (0, security_1.redactSensitiveText)(String(item.location), 500);
     const findingPackage = item.packageName === undefined ? packageName : cleanText(String(item.packageName), 255);
     if (!findingPackage)
         bad("Worker findings must include the package identity extracted from the APK.");
@@ -2304,8 +2376,8 @@ function normalizeWorkerFinding(input, packageName) {
             idempotencyKey: (0, security_1.sha256)(`${engineName}\0${ruleId}\0${location ?? ""}\0${String(value.summary)}`).slice(0, 36),
             grade: grade,
             polarity: polarity,
-            summary: cleanText(String(value.summary ?? ""), 1000),
-            extractedValue: value.extractedValue === undefined ? undefined : cleanText(String(value.extractedValue), 4000),
+            summary: (0, security_1.redactSensitiveText)(String(value.summary ?? ""), 1000),
+            extractedValue: value.extractedValue === undefined ? undefined : (0, security_1.redactSensitiveText)(String(value.extractedValue), 4000),
         };
     }
     return {
@@ -2314,6 +2386,8 @@ function normalizeWorkerFinding(input, packageName) {
         packageName: findingPackage,
         title,
         description,
+        primaryCode,
+        secondaryCodes,
         severity,
         exploitability: exploitability,
         validationStatus: validValidation,

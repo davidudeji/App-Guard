@@ -4,6 +4,7 @@
   "private": true,
   "workspaces": [
     "apps/api",
+    "apps/scanner-worker",
     "packages/database"
   ],
   "scripts": {
@@ -15,6 +16,7 @@
     "api:build": "npm run build -w @appguard/database && npm run build -w @appguard/api",
     "api:start": "npm run start -w @appguard/api",
     "api:test": "npm run build -w @appguard/database && npm run test -w @appguard/api",
+    "scanner-worker:build": "npm run build -w @appguard/scanner-worker",
     "build:all": "npm run build && npm run api:build",
     "db:generate": "npm run generate -w @appguard/database",
     "db:migrate": "npm run migrate -w @appguard/database"

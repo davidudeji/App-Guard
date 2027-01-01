@@ -77,11 +77,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <span>AppGuard</span>
       </div>
 
-      <div className="workspace-switcher" role="button" tabIndex={0}>
-        <div className="workspace-avatar">NS</div>
+      <div className="workspace-switcher">
+        <div className="workspace-avatar">WS</div>
         <div className="workspace-copy">
-          <span>Workspace</span>
-        <strong>Northwind Security</strong>
+          <span>Active workspace</span>
+          <strong>Select in Applications</strong>
         </div>
         <ChevronDown aria-hidden="true" size={16} />
       </div>
@@ -132,13 +132,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       <div className="sidebar-footer">
-        <button className="profile-button" type="button" aria-label="Open account menu">
+        <Link className="profile-button" href="/login" aria-label="Sign in to AppGuard">
           <div className="profile-avatar">U</div>
           <div>
-            <strong>Account</strong>
-            <span>Not signed in</span>
+            <strong>AppGuard account</strong>
+            <span>Sign in or create account</span>
           </div>
-        </button>
+        </Link>
       </div>
     </>
   );

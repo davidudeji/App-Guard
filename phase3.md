@@ -1,597 +1,507 @@
-# 15. Non-Functional Requirements
+# Phase 3: Analysis, Classification, and Workflow Specification
 
-## 15.1 Security
+**Product:** AppGuard
+**Document:** `phase3.md`
+**Status:** Proposed implementation baseline
+**Phase goal:** Convert raw scanner output into auditable, normalized findings and complete the review, remediation, verification, and reporting workflow.
+**Scope:** Android static analysis MVP
+**Implementation sequence:** Phase 2 upload and scan infrastructure must be complete and stable before Phase 3 work begins.
 
-**NFR-SEC-001:** All application traffic must use HTTPS in production.
+This document defines the implementation requirements for the analysis and workflow release. It extends `phase2.md`, `PRD.md`, `API.md`, `DATABASE.md`, `SECURITY.md`, and `DASHBOARD_UI.md`.
 
-**NFR-SEC-002:** Passwords must be securely hashed using a suitable password-hashing algorithm.
+Source precedence:
 
-**NFR-SEC-003:** Workspace access must be checked on every protected resource operation.
+1. `API.md` governs public and internal endpoint behavior.
+2. `DATABASE.md` governs persistence, relationships, states, and retention.
+3. `SECURITY.md` governs security and isolation behavior.
+4. `phase2.md` governs Phase 2 backend and infrastructure requirements.
+5. This document governs analysis quality, workflow behavior, testable release gates, and cross-cutting acceptance criteria.
+6. `PRD.md` governs product scope. Marketing targets and roadmap dates in this document are not commitments.
 
-**NFR-SEC-004:** Uploaded APKs must be treated as untrusted artifacts.
+If documents conflict, stop and resolve the conflict in the documents and implementation rather than choosing an implicit behavior.
 
-**NFR-SEC-005:** APK analysis must run in isolated worker environments.
+## 1. Normative Language
 
-**NFR-SEC-006:** Scanner workers must have resource limits and execution timeouts.
+The terms **must**, **must not**, **should**, and **may** indicate required, prohibited, recommended, and optional behavior.
 
-**NFR-SEC-007:** Scanner workers must have restricted network access.
+Every **must** requirement must be enforced by implementation and verifiable by an automated test or documented operational check. UI behavior is not authorization or validation.
 
-**NFR-SEC-008:** Secrets must not be committed to source control or exposed in logs.
+## 2. Scope and Audit Resolution
 
-**NFR-SEC-009:** Private files must only be accessed through authorized mechanisms.
+Phase 3 means the following Android MVP capability is complete:
 
-**NFR-SEC-010:** Important security and administrative actions must be auditable.
+- MobSF and built-in engine output is preserved and normalized.
+- Findings, occurrences, taxonomy assignments, evidence, history, remediation, verification, reports, and audit events are persistent.
+- Authorized users can review findings and track remediation.
+- A later completed scan can reassess an existing finding without overwriting historical scan occurrences.
+- Verification can only claim fixed status when the required comparable evidence exists.
+- A report exposes a snapshot of the recorded source data and is downloadable only by authorized workspace members.
 
-**NFR-SEC-011:** The platform must support data retention and deletion policies.
+The following items are not part of this baseline:
 
-**NFR-SEC-012:** API endpoints must validate and sanitize user-controlled inputs.
+- Web application scanning.
+- REST or GraphQL API security scanning.
+- Dynamic Android instrumentation.
+- iOS analysis.
+- AI-generated findings or automated security decisions.
+- Autonomous remediation.
+- CI/CD integrations.
+- Supply-chain security or source repository analysis.
 
-## 15.2 Performance
+Web and API scanning are separate future phases. They must not appear as usable navigation or imply availability in the Android MVP.
 
-Initial performance targets:
+## 3. Terminology and Enum Alignment
 
-- Normal dashboard requests: p95 under 500 ms under the defined pilot workload.
-- Standard API read operations: p95 under 500 ms, excluding large report generation and file transfer.
-- Scan requests should be acknowledged without waiting for analysis completion.
-- Background jobs must support retries for recoverable failures.
-- Long-running scans must not block normal API requests.
-- Lists must use pagination.
+Public API enum values must match `API.md` and the persisted Prisma/database enum values. Unless a specific external contract requires otherwise, JSON enum values are uppercase:
 
-APK analysis duration depends on file size, engine workload and available infrastructure. Do not promise a universal scan-completion time before benchmarking.
+| Domain | Required values |
+|---|---|
+| Scan | `QUEUED`, `UPLOAD_VALIDATING`, `EXTRACTING_METADATA`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED`, `TIMED_OUT` |
+| Finding | `OPEN`, `ACCEPTED_RISK`, `FIXED`, `FALSE_POSITIVE`, `INCONCLUSIVE`, `ARCHIVED` |
+| Finding validation | `UNREVIEWED`, `POTENTIAL`, `OBSERVED`, `CONFIRMED`, `INCONCLUSIVE` |
+| Remediation | `OPEN`, `IN_PROGRESS`, `BLOCKED`, `READY_FOR_VERIFICATION`, `COMPLETED`, `CANCELLED` |
+| Verification | `PENDING`, `FIXED`, `REGRESSED`, `REMAINS`, `INCONCLUSIVE`, `UNABLE_TO_VERIFY` |
+| Evidence grade | `E0`, `E1`, `E2`, `E3` |
+| Severity | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` |
 
-## 15.3 Reliability
+Severity and evidence grade are independent dimensions. A critical finding may have weak evidence, and an E3 finding may have low exploitability or business impact.
 
-- Failed jobs must have clear states.
-- Recoverable jobs must support controlled retries.
-- Duplicate scan requests must not create uncontrolled duplicate work.
-- The system must preserve scan results after successful processing.
-- Critical workflow operations must be logged.
-- Database backups and recovery procedures must be established before commercial launch.
+# 4. Non-Functional Requirements
 
-## 15.4 Scalability
+## 4.1 Security
+
+- NFR-SEC-001: Production traffic must use HTTPS. CORS must allow only explicitly configured origins.
+- NFR-SEC-002: Passwords and password reset secrets must use suitable one-way hashing.
+- NFR-SEC-003: Every protected operation must resolve authentication, active workspace membership, role, and resource ownership server-side.
+- NFR-SEC-004: Direct cross-workspace object access must return `404` or a non-disclosing equivalent.
+- NFR-SEC-005: Uploaded APKs must remain untrusted until server-side validation succeeds.
+- NFR-SEC-006: Scanner execution must use isolated containers or an equivalent sandbox.
+- NFR-SEC-007: Scanner workers must enforce CPU, memory, process, disk, network, and execution-time limits.
+- NFR-SEC-008: Secrets must not appear in source control, logs, report content, API errors, or worker output.
+- NFR-SEC-009: APKs, raw engine output, and report files must require authorization and private signed access.
+- NFR-SEC-010: Security-relevant and administrative actions must create append-only audit records.
+- NFR-SEC-011: Data retention, deletion, backup, and restore behavior must be documented and tested.
+- NFR-SEC-012: User-controlled strings, scanner output, archive paths, headers, and HTML must be validated and safely serialized.
+
+## 4.2 Performance
+
+Performance release gates must use a documented workload and a dedicated test environment:
+
+| Operation | Target | Scope |
+|---|---|---|
+| Normal dashboard read | p95 <= 500 ms | Pilot workload, 20 concurrent users |
+| Standard API read | p95 <= 500 ms | Excludes report generation and file transfer |
+| Scan acknowledgement | <= 1 second p95 | Before analysis completion |
+| Job progress polling | Stable, bounded, and workspace-scoped | No fabricated progress |
+| Collection response | Maximum 100 items per page | Stable ordering |
+
+APK duration must not be represented as a fixed completion SLA before benchmarking representative APK sizes and engine profiles. A scan timeout must be visible and retained in the scan lifecycle.
+
+## 4.3 Reliability
+
+- The database must be the source of truth for scan and finding state.
+- Redis or BullMQ state must not be treated as source of truth.
+- Recoverable infrastructure failures may be retried; invalid APKs and permanent validation failures must not.
+- At-least-once job delivery must not duplicate findings or terminal scan state.
+- Partial engine results must be preserved before terminal failure.
+- Terminal states must not transition to active states without an explicit new scan or audited administrative retry.
+- Report generation and file completion must be idempotent.
+- Critical operations must use transactions or optimistic concurrency where concurrent mutation is possible.
+
+## 4.4 Scalability and Maintainability
 
 - API and scanner workers must be deployable independently.
-- Scan workers must support horizontal scaling.
-- Background jobs must support concurrency limits.
-- Database queries must be indexed appropriately.
-- Storage must support growth in APKs and evidence artifacts.
+- Scan workers must support horizontal scaling and concurrency limits.
+- Database queries must use tenant, status, application, finding, scan, and creation-time indexes.
+- Shared workspace isolation, authorization, validation, audit, and pagination behavior must be implemented once and reused.
+- Domain, database, transport, and scanner output schemas must remain distinct.
+- Scanner engines must communicate only through versioned internal contracts.
 
-## 15.5 Maintainability
+# 5. Analysis Pipeline
 
-- Use modular domain boundaries.
-- Maintain shared API contracts.
-- Validate incoming data.
-- Use automated tests.
-- Document architecture decisions.
-- Version scanner integrations and taxonomy rules.
-- Avoid tightly coupling the UI to scanner-specific output formats.
+Every successful and failed scan must record a durable state history and enough provenance to explain partial or incomplete coverage.
 
----
+## 5.1 Intake
 
-# 16. Security Analysis Pipeline
+Before a scan may enter `RUNNING`, the system must:
 
-The analysis pipeline must be implemented as a controlled sequence.
+1. Confirm that the upload is `AVAILABLE` and belongs to the authorized version.
+2. Verify archive structure and Android metadata.
+3. Recalculate or verify SHA-256 against the stored artifact.
+4. Quarantine and reject invalid, oversized, expired, or partially uploaded artifacts.
+5. Extract package name, version name, version code, and only required metadata.
+6. Store the private artifact reference.
+7. Create a durable queue job and immutable configuration snapshot.
+8. Create all applicable `ScanEngineRun` records.
 
-## Stage 1: APK Intake
+The worker must not trust client-reported package metadata or hashes.
 
-- Validate upload.
-- Verify archive structure.
-- Calculate SHA-256 hash.
-- Extract application metadata.
-- Store the APK securely.
-- Create an analysis job.
+## 5.2 Worker Execution
 
-## Stage 2: Static Analysis
+The worker must:
 
-- Run MobSF.
-- Collect manifest information.
-- Inspect permissions.
-- Inspect network configuration.
-- Collect supported cryptographic indicators.
-- Collect dependency information where available.
+- Use one immutable scan configuration snapshot.
+- Emit heartbeats or equivalent observable progress.
+- Prevent the public API from executing scanner binaries.
+- Use default-deny network policy.
+- Store temporary files only in a cleanup-managed directory.
+- Preserve partial engine results before failure.
+- Validate the shape and size of engine output before parsing.
+- Reject malformed output without exposing scanner stack traces.
+- Retry only recoverable infrastructure or temporary engine failures.
+- Record warnings, limitations, test conditions, engine version, and exit status.
+- Refrain from persisting secrets or unrelated file content.
 
-## Stage 3: Finding Normalization
+## 5.3 Scanner State Machine
 
-Convert different engine outputs into a shared finding structure.
+The implemented scan transition matrix must be:
 
-Example domain contract:
+```text
+QUEUED -> UPLOAD_VALIDATING -> EXTRACTING_METADATA -> RUNNING -> COMPLETED
+QUEUED/UPLOAD_VALIDATING/EXTRACTING_METADATA/RUNNING -> FAILED
+QUEUED/UPLOAD_VALIDATING/EXTRACTING_METADATA/RUNNING -> CANCELLED
+UPLOAD_VALIDATING/EXTRACTING_METADATA/RUNNING -> TIMED_OUT
+```
+
+Completed, failed, cancelled, and timed-out scans are terminal. A terminal state must not be mutated back into an active state. A retry or rescan creates a new scan.
+
+## 5.4 Normalization Contract
+
+Scanner output must pass through a versioned normalizer before domain persistence. The normalized shape must include:
 
 ```ts
 interface NormalizedFinding {
+  engineName: string;
+  engineRuleId: string;
   title: string;
   description: string;
-
-  sourceEngine: string;
-  sourceRuleId?: string;
-
-  primaryCode?: string;
-  secondaryCodes?: string[];
-
-  severity:
-    | "critical"
-    | "high"
-    | "medium"
-    | "low"
-    | "info";
-
-  evidenceGrade:
-    | "E0"
-    | "E1"
-    | "E2"
-    | "E3";
-
-  affectedAsset?: string;
-  filePath?: string;
-  lineNumber?: number;
-
-  exploitability:
-    | "confirmed"
-    | "conditional"
-    | "unknown";
-
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
+  exploitability: "CONFIRMED" | "CONDITIONAL" | "UNKNOWN";
   validationStatus:
-    | "unreviewed"
-    | "potential"
-    | "observed"
-    | "confirmed"
-    | "inconclusive";
+    | "UNREVIEWED"
+    | "POTENTIAL"
+    | "OBSERVED"
+    | "CONFIRMED"
+    | "INCONCLUSIVE";
+  component?: string;
+  location?: string;
+  evidenceGrade: "E0" | "E1" | "E2" | "E3";
+  evidenceSummary: string;
+  extractedValue?: string;
+  confidence?: number;
+  limitations?: string;
 }
 ```
 
-This is an illustrative contract. The implementation must include persistent identifiers, provenance, timestamps, testing conditions and versioning.
+The normalized shape is transport-neutral. It must not replace persistent provenance fields or expose raw scanner output.
 
-## Stage 4: Classification
+## 5.5 Taxonomy Classification
 
-- Apply deterministic mapping rules.
-- Evaluate classification criteria.
-- Preserve uncertainty.
-- Support manual review.
-- Store taxonomy version.
+- Classification must use a deterministic, versioned rule set.
+- Mapping may assign primary and secondary taxonomy codes.
+- Unknown classification must be explicit; no UI placeholder code may be presented as a real classification.
+- Each assignment must preserve code, taxonomy version, source (`ENGINE`, `RULE`, or `MANUAL`), assigner/system identity, timestamp, and confidence or uncertainty.
+- Manual review must create auditable history.
+- A later rule version must not silently rewrite historical scan occurrences.
 
-## Stage 5: Evidence Assessment
+## 5.6 Evidence Assessment
 
-- Identify available supporting evidence.
-- Assign an appropriate evidence grade.
-- Record limitations.
-- Preserve raw source output.
+Evidence grades must be defined and applied consistently:
 
-## Stage 6: Risk Assessment
+| Grade | Meaning |
+|---|---|
+| E0 | Assertion or warning without adequate supporting detail |
+| E1 | Static indicator or source-derived evidence |
+| E2 | Behavior observed under controlled or documented conditions |
+| E3 | Demonstrated violation or reproducible exploit condition |
 
-Evaluate severity, exploitability, exposure and business impact independently.
+Every evidence record must include source engine or collector, source rule or indicator, associated scan occurrence, grade, polarity, summary, private artifact reference or extracted value, timestamp, limitations, and whether it supports or contradicts the finding.
 
-## Stage 7: Review
+Evidence must be redacted before persistence or response serialization. Credentials, private keys, cookies, tokens, personal data, and unrelated file content must not be stored or returned.
 
-Allow authorized users to review, validate, reject or update finding classifications.
+## 5.7 Finding Identity and Matching
 
-## Stage 8: Remediation
+A persistent `Finding` must remain separate from a `ScanFinding` occurrence.
 
-Create and track remediation work.
+Fingerprint version `v1` must use this documented input set:
 
-## Stage 9: Verification
+```text
+fingerprint-v1
+package identity
+engine name
+engine rule
+affected component
+normalized location
+```
 
-Compare updated application scans and record verification outcomes.
+Matching must use application/package identity and the versioned fingerprint. The implementation must document fallback behavior for missing component or location data.
 
----
+For each scan:
 
-# 17. System Safety and Uploaded APK Isolation
+- A matched finding updates `lastDetectedAt` and creates a new immutable occurrence.
+- A new fingerprint creates a persistent finding.
+- A fixed or archived finding may be reopened only by a reassessment event and must retain prior history.
+- A finding absent from a later scan must not change the finding status to fixed.
+- A later scan result must not overwrite immutable scan occurrence evidence.
 
-Uploaded APK files must be considered untrusted.
+## 5.8 Persistent Remediation and Verification
 
-The scanner worker must not share the same execution environment as the public API.
+Remediation records must:
 
-Minimum controls:
+- Belong to the workspace and finding.
+- Use the documented remediation state machine.
+- Prevent unsafe or unreviewed status transitions.
+- Preserve comments and historical audit events.
+- Use optimistic concurrency for status updates.
 
-1. Run analysis in isolated containers or equivalent sandboxed environments.
-2. Apply CPU, memory and execution-time limits.
-3. Restrict worker network access.
-4. Prevent uploaded applications from accessing production credentials.
-5. Avoid mounting sensitive host directories.
-6. Use temporary working directories.
-7. Remove temporary artifacts after analysis according to retention policy.
-8. Validate scanner outputs before processing them.
-9. Restrict access to raw scanner results.
-10. Monitor worker failures and abnormal resource consumption.
+Verification creation must:
 
-Future dynamic analysis must use dedicated instrumented Android environments with appropriate network isolation.
+- Require a target app version and completed scan.
+- Verify that the finding and target scan belong to the same workspace and application.
+- Record target conditions, comparison methodology, reviewer, limitations, and supporting evidence.
+- Never infer fixed status from finding disappearance alone.
+- Require comparable evidence and a reviewer record before an outcome of `FIXED`.
+- Require an explicit new scan before regression or remains verification.
 
----
+# 6. Scanner Provenance
 
-# 18. Testing Strategy
+Every `ScanEngineRun` must preserve:
 
-## 18.1 Unit Testing
+- Engine name and version.
+- Configuration/profile snapshot.
+- Start and completion timestamps.
+- Exit status.
+- APK identity and SHA-256.
+- Test conditions.
+- Warnings and limitations.
+- Raw output reference or explicit absence.
 
-Test:
+Raw outputs must be access-controlled and must not appear in normal finding list responses.
+
+# 7. Testing Strategy
+
+## 7.1 Unit Tests
+
+Required coverage:
 
 - Classification rules.
-- Finding normalization.
-- Evidence assessment.
-- Finding fingerprinting.
-- Risk calculations.
+- Normalization and field validation.
+- Fingerprint generation and fallback behavior.
+- Evidence-grade validation.
+- Severity/evidence independence.
+- Finding and occurrence reassessment.
 - Verification matching.
-- API validation.
+- Request DTO validation.
 - Authorization policies.
+- All lifecycle transition guards.
+- Pagination and filter validation.
 
-## 18.2 Integration Testing
+## 7.2 Integration Tests
 
-Test:
+Required coverage:
 
-- API and database interactions.
-- APK upload.
-- Object storage.
-- Redis job processing.
-- Scanner integration.
-- Finding persistence.
-- Report generation.
+- API to database transactions.
+- Direct and pre-signed upload flows.
+- Object storage lifecycle and private downloads.
+- Redis/BullMQ job processing.
+- Duplicate job delivery and at-least-once processing.
+- Worker stage and result contracts.
+- MobSF integration.
+- Report generation and completion.
+- Audit persistence.
+- Optimistic concurrency and idempotency races.
 
-## 18.3 End-to-End Testing
+## 7.3 End-to-End Tests
 
-Validate:
+The core workflow must be validated:
 
-1. User registration.
+1. Registration and authentication.
 2. Workspace creation.
-3. Application registration.
-4. APK upload.
-5. Scan initiation.
-6. Scan completion.
-7. Finding review.
-8. Remediation assignment.
+3. Application and version registration.
+4. APK upload, validation, and rejection.
+5. Scan initiation and polling.
+6. Scan completion or controlled failure.
+7. Finding review and classification.
+8. Remediation assignment and comments.
 9. Updated APK upload.
-10. Retesting.
-11. Report generation.
+10. Retest and verification.
+11. Report creation and authorized download.
 
-## 18.4 Security Testing
+## 7.4 Security Tests
 
-Test:
+Required test cases:
 
-- Cross-tenant access.
-- Unauthorized API operations.
-- File upload validation.
-- Authentication weaknesses.
-- Access control.
-- Sensitive information exposure.
-- Worker isolation.
-- Rate limiting.
-- Injection vulnerabilities.
+- Cross-workspace object access.
+- Unauthorized applications, findings, uploads, reports, and worker operations.
+- File size and format abuse.
+- Path traversal and malicious archive handling.
+- SQL/NoSQL injection.
+- Authentication, session rotation, and reset-token misuse.
+- Secret exposure in logs or responses.
+- Worker isolation and network restrictions.
+- Idempotency and race conditions.
+- Rate-limit behavior.
+- Scanner output injection and output-size abuse.
 
-## 18.5 Reference Test Applications
+## 7.5 Reference Test Applications
 
-Use authorized intentionally vulnerable Android applications and security testing resources, including:
+Reference apps must be licensed or authorized, non-production fixtures. Recommended sources include OWASP MASTG resources and purpose-built test APKs. The repository must record provenance and license constraints.
 
-- InsecureBankv2.
-- DIVA Android.
-- OWASP Mobile Application Security Testing Guide (MASTG).
+## 7.6 Analysis Quality Metrics
 
-All testing must respect the licences and usage conditions of the relevant projects.
-
-## 18.6 Analysis Quality Metrics
-
-Measure:
+The implementation must calculate metrics from recorded test results and not from scanner output alone:
 
 - Detection precision.
-- Detection recall where a reliable test ground truth exists.
+- Detection recall where a reliable ground truth exists.
 - False-positive rate.
 - Classification accuracy.
 - Evidence-grade agreement.
 - Scan completion rate.
+- Partial completion rate.
 - Retest consistency.
-- Regression detection rate.
+- Verification regression rate.
 
-A scanner's output must not be presented as proof that an application is secure.
+A scan must never display a claim that the application is completely secure.
 
----
+# 8. Product Analytics
 
-# 19. Product Analytics and Success Metrics
-
-## 19.1 North Star Metric
+## 8.1 North Star Metric
 
 **Verified Remediation Rate**
 
-The percentage of eligible findings that have been remediated and subsequently verified under sufficiently comparable testing conditions.
+The rate is calculated only from eligible findings that:
 
-The calculation must document how eligible findings, verification attempts and exclusions are defined.
+1. Have an assigned remediation or documented risk review.
+2. Have a completed retest scan.
+3. Received a verification outcome under recorded comparable conditions.
 
-## 19.2 Product Metrics
+The implementation must document denominator rules, exclusions, fixed-status precedence, and reintroduced findings.
 
-Initial proposed targets:
+## 8.2 Release Targets
+
+The following values are proposed release targets, not existing performance claims:
 
 | Metric | Target |
 |---|---|
-| Scan completion rate | At least 95% |
+| Scan completion rate | >= 95% for benchmarked supported APK profiles |
 | Findings with source provenance | 100% |
-| Findings with classification or explicit unknown status | 100% |
-| Critical/high confirmed findings manually reviewed | 100% |
+| Findings with taxonomy or explicit unknown status | 100% |
+| Critical/high findings with documented review | 100% |
 | Cross-tenant access test failures | 0 |
-| Retest results with recorded conditions | 100% |
-| Pilot teams completing remediation workflow | At least 5 |
+| Retests with recorded conditions | 100% |
+| Verified remediation rate | Reported, with denominator and exclusions |
 
-These are proposed release targets, not existing performance claims.
+# 9. Monetization Boundaries
 
-## 19.3 Business Metrics
+Pricing must not charge solely for findings. Finding counts can discourage repeat scanning or security improvements.
 
-Track:
+Potential metering dimensions may include:
 
-- New registered developers.
-- Activated workspaces.
-- Applications added.
-- First scan completion.
-- Repeat scan rate.
-- Remediation workflow adoption.
-- Verified remediation rate.
-- Free-to-paid conversion.
-- Monthly recurring revenue.
-- Customer retention.
-- Cost per completed scan.
-
-## 19.4 Activation Definition
-
-A workspace is activated when it:
-
-1. Registers an application.
-2. Uploads a valid APK.
-3. Completes its first scan.
-4. Reviews at least one finding.
-5. Initiates a remediation or verification action.
-
----
-
-# 20. Monetization Strategy
-
-The pricing model must be validated through developer interviews and pilot customers.
-
-Proposed initial tiers:
-
-| Plan | Indicative Monthly Price | Proposed Features |
-|---|---:|---|
-| Free | ₦0 | One application, limited scans, basic findings |
-| Developer | ₦15,000–₦30,000 | More scans, history, detailed findings and reports |
-| Team | ₦60,000–₦150,000 | Shared workspace, collaboration and remediation tracking |
-| Enterprise | Custom | Advanced access controls, integrations and enterprise support |
-
-Prices are hypotheses, not validated market prices.
-
-Potential pricing dimensions:
-
-- Number of applications.
+- Workspace count or team membership.
+- Application count.
 - Monthly scan allowance.
-- Team member count.
 - Retention period.
-- Report capabilities.
-- Advanced integrations.
+- Report formats and advanced exports.
+- Integrations and enterprise controls.
 
-Avoid charging exclusively by the number of findings because this could discourage users from scanning frequently or addressing newly discovered issues.
+Free and paid plans must be defined only after pilot capacity, infrastructure cost, retention, and user activation are measured.
 
----
-
-# 21. Product Risks and Mitigation
+# 10. Risks and Mitigations
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| False positives | Developers lose trust | Evidence grading, validation and transparent limitations |
-| False negatives | Undetected weaknesses | Multiple analysis sources and clear coverage limitations |
-| Scanner instability | Failed scans | Worker isolation, monitoring, retries and version control |
-| High infrastructure costs | Poor unit economics | Queue management, scan quotas and resource limits |
-| Sensitive APK exposure | Security and legal risk | Private storage, isolation, encryption and access control |
-| Weak remediation adoption | Low customer value | Actionable guidance and simple assignment workflows |
-| Inaccurate classification | Misleading reports | Versioned taxonomy and manual review |
-| Inconsistent retesting | Incorrect fix claims | Record and compare testing conditions |
-| Multi-tenant leakage | Severe security incident | Backend authorization and automated isolation testing |
+| False positives | Developers lose trust | Evidence grading, validation, limitations, and manual review |
+| False negatives | Undetected weaknesses | Explicit coverage limitations and future multi-engine analysis |
+| Scanner instability | Failed or partial scans | Isolation, monitoring, bounded retries, and immutable engine versions |
+| Excessive infrastructure cost | Poor unit economics | Queue limits, quotas, size limits, retention, and resource benchmarking |
+| Sensitive APK exposure | Security/legal risk | Private storage, short-lived access, isolation, encryption, and deletion |
+| Weak remediation adoption | Low product value | Clear ownership, workflow transitions, and verification |
+| Incorrect classification | Misleading findings | Versioned taxonomy and manual corrections |
+| Inconsistent retesting | Incorrect fixed claims | Comparable conditions and evidence requirements |
+| Multi-tenant leakage | Severe security incident | Backend authorization and automated isolation tests |
+| Report drift | Reported data differs from source | Snapshot version and immutable source IDs |
 
----
+# 11. Implementation Sequence
 
-# 22. Development Roadmap
+1. **Foundation gate:** Database migrations, auth, workspace authorization, and audit behavior.
+2. **Artifact gate:** Private upload, validation, hashing, rejection, expiration, and cleanup.
+3. **Orchestration gate:** Durable scans, state transitions, cancellation, retries, and at-least-once delivery.
+4. **Analysis gate:** Isolated worker, MobSF integration, raw output preservation, and bounded parsing.
+5. **Normalization gate:** Stable fingerprints, taxonomy, evidence, and persistent occurrence identity.
+6. **Workflow gate:** Finding review, remediation, comments, verification, and history.
+7. **Reporting gate:** Asynchronous snapshot generation, private downloads, and audit events.
+8. **Release gate:** Security, isolation, performance, backups, data-retention exercise, and end-to-end testing.
 
-## Phase 1 — Product Foundation (Weeks 1–2)
+Do not begin report or UI work until durable scan and finding persistence is stable.
 
-Deliverables:
+# 12. Documentation and Operational Requirements
 
-- Project setup.
-- Monorepo configuration.
-- Database foundation.
-- Authentication.
-- Workspace management.
-- Role-based access control.
-- Initial API contracts.
-- Application registration.
-
-Exit criteria:
-
-- Users can register and create workspaces.
-- Workspace permissions are enforced.
-- Applications can be registered.
-
-## Phase 2 — Upload and Scan Infrastructure (Weeks 3–4)
-
-Deliverables:
-
-- APK upload.
-- Metadata extraction.
-- SHA-256 hashing.
-- Private storage.
-- Redis and BullMQ.
-- Scanner worker foundation.
-- Scan lifecycle management.
-
-Exit criteria:
-
-- Valid APKs can be securely uploaded.
-- Scan jobs can be queued and processed.
-- Upload and scan failures are handled.
-
-## Phase 3 — Analysis and Classification (Weeks 5–6)
-
-Deliverables:
-
-- MobSF integration.
-- Scanner output preservation.
-- Finding normalizer.
-- Initial taxonomy mapping.
-- Evidence assessment.
-- Finding deduplication.
-
-Exit criteria:
-
-- Supported scanner results are normalized.
-- Findings have source provenance.
-- Classification and evidence states are recorded.
-
-## Phase 4 — Findings and Review (Weeks 7–8)
-
-Deliverables:
-
-- Dashboard.
-- Findings list.
-- Finding details.
-- Search and filters.
-- Manual classification review.
-- Finding activity history.
-
-Exit criteria:
-
-- Developers can understand and review findings.
-- Evidence and classification are visible.
-- Finding changes are auditable.
-
-## Phase 5 — Remediation and Verification (Weeks 9–10)
-
-Deliverables:
-
-- Remediation assignment.
-- Remediation lifecycle.
-- Version comparison.
-- Retesting.
-- Verification history.
-- PDF, CSV and XLSX reporting.
-
-Exit criteria:
-
-- Developers can track remediation.
-- New scans can be compared with historical findings.
-- Verification results are stored correctly.
-
-## Phase 6 — Stabilization and Pilot (Weeks 11–12)
-
-Deliverables:
-
-- Security testing.
-- Tenant-isolation testing.
-- Performance testing.
-- Scanner accuracy evaluation.
-- UX improvements.
-- Deployment.
-- Documentation.
-- Pilot onboarding.
-
-Exit criteria:
-
-- Critical security tests pass.
-- The core workflow works end to end.
-- At least five pilot teams are targeted for full workflow evaluation.
-- Product and infrastructure limitations are documented.
-
----
-
-# 23. MVP Acceptance Criteria
-
-The MVP is not ready for release until the following requirements are satisfied.
-
-## Core Workflow
-
-- [ ] Users can register and authenticate.
-- [ ] Users can create and manage workspaces.
-- [ ] Workspace roles are enforced.
-- [ ] Users can register Android applications.
-- [ ] Users can upload valid APK files.
-- [ ] Invalid APK files are rejected.
-- [ ] APK metadata and SHA-256 hashes are recorded.
-- [ ] APK files are stored privately.
-- [ ] Users can initiate security scans.
-- [ ] Scans execute in isolated workers.
-- [ ] Scan states are visible.
-- [ ] Scanner output is preserved.
-- [ ] Findings are normalized.
-- [ ] Findings are classified or marked unknown.
-- [ ] Evidence grades are recorded.
-- [ ] Severity is separate from evidence grade.
-- [ ] Developers can review findings.
-- [ ] Findings can be assigned.
-- [ ] Remediation can be tracked.
-- [ ] Updated application versions can be scanned.
-- [ ] Historical findings can be compared.
-- [ ] Verification outcomes are recorded.
-- [ ] Reports can be exported.
-- [ ] Audit history is available.
-
-## Security and Reliability
-
-- [ ] Cross-workspace access is blocked.
-- [ ] Uploaded APKs cannot execute in the API environment.
-- [ ] Scanner workers have resource and execution limits.
-- [ ] Secrets are not exposed in logs.
-- [ ] Sensitive resources are protected.
-- [ ] Failed scans have controlled failure states.
-- [ ] Background jobs support appropriate retry behaviour.
-- [ ] Critical workflow operations are auditable.
-
----
-
-# 24. Documentation Requirements
-
-The engineering team must maintain the following documentation:
+The implementation must maintain:
 
 | Document | Purpose |
 |---|---|
-| PRD.md | Product requirements and scope |
-| ARCHITECTURE.md | System architecture and design decisions |
-| DATABASE.md | Database schema and relationships |
-| API.md | API contracts and endpoint documentation |
-| SECURITY.md | Security requirements and threat model |
-| TAXONOMY.md | Classification definitions and rules |
-| ANALYSIS_PIPELINE.md | Scanner integration and processing workflow |
-| VERIFICATION.md | Finding matching and retesting logic |
-| TESTING.md | Unit, integration, E2E and security testing |
-| DEPLOYMENT.md | Infrastructure and deployment instructions |
-| ROADMAP.md | Development phases and future capabilities |
+| `PRD.md` | Product scope |
+| `ARCHITECTURE.md` | System boundaries and design decisions |
+| `DATABASE.md` | Persistence and lifecycle invariants |
+| `API.md` | Public/internal contracts |
+| `SECURITY.md` | Threat model and isolation requirements |
+| `TAXONOMY.md` | Versioned classification definitions |
+| `ANALYSIS_PIPELINE.md` | Scanner integration and processing |
+| `VERIFICATION.md` | Finding matching and retest methodology |
+| `TESTING.md` | Test strategy and test fixtures |
+| `DEPLOYMENT.md` | Infrastructure, backup, restore, and release |
+| `ROADMAP.md` | Sequenced future capabilities |
 
-All important technical decisions should be documented with their rationale and trade-offs.
+Backup, restore, and data retention procedures must be tested before commercial launch.
 
----
+# 13. Release Acceptance Criteria
 
-# 25. Definition of Done
+The Android MVP is not complete until every applicable criterion is verified:
 
-A feature is considered complete only when:
+## Core Workflow
 
-1. Its requirements are implemented.
-2. Input validation is implemented.
-3. Backend authorization is enforced.
-4. Appropriate unit tests exist.
-5. Integration tests cover important interactions.
-6. Error and loading states are implemented.
-7. API contracts are documented.
-8. Audit requirements are satisfied where applicable.
-9. Security implications have been reviewed.
-10. The feature has been tested in the integrated application.
+- [ ] AG-001: Registration, login, logout, password reset, and session rotation work.
+- [ ] AG-002: Workspace roles and membership operations are enforced.
+- [ ] AG-003: Cross-workspace resource access is blocked.
+- [ ] AG-004: Applications, versions, and private APKs persist correctly.
+- [ ] AG-005: Invalid, oversized, duplicate, expired, or partial uploads are rejected safely.
+- [ ] AG-006: Scan requests return `202` and create durable queued jobs.
+- [ ] AG-007: Scans transition through the enforced state machine.
+- [ ] AG-008: Cancellation, retry, timeout, and terminal state behavior is tested.
+- [ ] AG-009: MobSF and built-in engine provenance is preserved.
+- [ ] AG-010: Normalized findings retain source, fingerprint, evidence, and taxonomy data.
+- [ ] AG-011: Duplicate worker delivery does not duplicate findings or occurrences.
+- [ ] AG-012: Fixed, archived, and false-positive findings can be reassessed without losing history.
+- [ ] AG-013: Finding comments, remediation, and verification records are auditable.
+- [ ] AG-014: Remediation completion does not automatically imply verification.
+- [ ] AG-015: Fixed verification requires comparable evidence and a completed target scan.
+- [ ] AG-016: Reports are generated asynchronously and downloaded only by authorized members.
+- [ ] AG-017: API validation, pagination, errors, concurrency, and idempotency match `API.md`.
+- [ ] AG-018: Automated tenant-isolation and security tests pass.
+- [ ] AG-019: The core workflow passes end-to-end testing.
+- [ ] AG-020: Backup, restore, retention, and deletion procedures are documented and exercised.
 
-A visually complete interface is not sufficient if the underlying workflow, persistence, validation or authorization is incomplete.
+## Security and Isolation
 
----
+- [ ] AG-021: Workers cannot access production credentials or the database.
+- [ ] AG-022: Workers have CPU, memory, process, disk, network, and time limits.
+- [ ] AG-023: Raw engine output and private APK/report storage are access-controlled.
+- [ ] AG-024: Secrets are absent from source control, logs, reports, and API errors.
+- [ ] AG-025: Malicious archive and scanner-output cases are covered.
 
-# 26. Important Product Decisions and Constraints
+# 14. Definition of Done
 
-The following decisions must guide implementation.
+A feature is complete only when:
 
-1. AppGuard is a security assurance and remediation platform, not merely a scanner dashboard.
-2. Android APK analysis is the first supported platform.
-3. MobSF is the initial static analysis integration, not the sole source of security truth.
-4. Scanner outputs must be preserved before normalization.
-5. Every finding must retain source provenance.
-6. Taxonomy classification must support uncertainty.
-7. Evidence grade must remain separate from severity.
-8. A persistent finding must be distinct from its scan occurrences.
-9. Remediation completion must not imply successful verification.
-10. A missing finding in a later scan must not automatically mean the vulnerability is fixed.
-11. Uploaded APKs must be analysed in isolated workers.
-12. Workspace authorization must be enforced by the backend.
-13. The application must not claim that a scan proves an application is completely secure.
-14. AI-generated explanations or remediation suggestions, if introduced later, must not override the underlying evidence or silently change validated findings.
+1. Its requirements are implemented and documented.
+2. Input validation is implemented at the API and domain boundaries.
+3. Authorization is enforced server-side.
+4. Unit and integration tests cover important behavior.
+5. End-to-end behavior is tested where applicable.
+6. Loading, partial, failed, empty, and retry states are implemented.
+7. API contracts and migrations are complete.
+8. Audit and retention requirements are satisfied.
+9. Security implications are reviewed.
+10. The release gate criteria are verified.
 
----
+A visually complete interface is not sufficient if persistence, validation, authorization, or lifecycle behavior is incomplete.

@@ -10,6 +10,7 @@ import {
   canTransitionRemediation,
   canTransitionScan,
   canWrite,
+  redactSensitiveText,
   signAccessToken,
   stableFingerprint,
   verifyAccessToken,
@@ -46,6 +47,13 @@ test("finding fingerprints are stable and include scanner rule context", () => {
   const context = { packageName: "com.example.app", engine: "MOBSF", ruleId: "NET-01", location: "manifest.xml:4" };
   assert.equal(stableFingerprint(context), stableFingerprint({ ...context }));
   assert.notEqual(stableFingerprint(context), stableFingerprint({ ...context, ruleId: "NET-02" }));
+});
+
+test("sensitive evidence values are redacted before persistence", () => {
+  const text = "password=correct-horse secret: hidden token: abcdefghijklmnopqrstuvwxyz Authorization=Bearer xyz";
+  const redacted = redactSensitiveText(text, 1000);
+  assert.doesNotMatch(redacted, /correct-horse|hidden|Bearer xyz|authorization=/i);
+  assert.match(redacted, /\[REDACTED\]/);
 });
 
 test("workspace-scoped finding lookup does not return another tenant's resource", async () => {

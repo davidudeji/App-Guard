@@ -1,7 +1,5 @@
 import { cookies } from "next/headers";
 
-export const runtime = "nodejs";
-
 const SESSION_COOKIE = "appguard_access";
 const PUBLIC_PATHS = new Set([
   "auth/register",

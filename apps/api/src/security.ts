@@ -81,6 +81,19 @@ export function sha256(value: string | Buffer): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
+export function redactSensitiveText(value: string, max: number): string {
+  if (value.length > max) throw new Error("Sensitive text exceeds the allowed maximum.");
+  return value
+    .replace(
+      /\b(password|secret|token|authorization|api[_-]?key)\s*[=:]\s*(?:"[^"]*"|'[^']*'|(?:Bearer\s+)?[^\s,;]+)/gi,
+      "$1=[REDACTED]",
+    )
+    .replace(/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, "[REDACTED]")
+    .replace(/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g, "[REDACTED]")
+    .replace(/\b(?:[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{10,})\b/g, "[REDACTED]")
+    .slice(0, max);
+}
+
 export function opaqueToken(bytes = 32): string {
   return randomBytes(bytes).toString("base64url");
 }

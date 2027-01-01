@@ -61,6 +61,7 @@ import {
   opaqueToken,
   safeEqual,
   sha256,
+  redactSensitiveText,
   signAccessToken,
   stableFingerprint,
   type FindingStatus,
@@ -142,6 +143,7 @@ function cleanText(value: string, max: number): string {
   }
   return text;
 }
+
 
 function storageRoot(): string {
   return process.env.UPLOAD_DIR
@@ -1019,7 +1021,7 @@ export class ApiController {
     if (typeof key !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(key)) {
       bad("A valid Idempotency-Key header is required for scan creation.");
     }
-    const engines = dto.engines ?? ["MOBSF", "MANIFEST_ANALYSIS", "DEPENDENCY_ANALYSIS"];
+    const engines = dto.engines ?? ["MOBSF"];
     if (engines.length < 1 || engines.length > 5 || engines.some((engine) => !PROFILE_ENGINES.has(engine)) || new Set(engines).size !== engines.length) {
       bad("One or more scan engines are not supported.");
     }
@@ -1345,6 +1347,35 @@ export class ApiController {
       { findingId },
     );
     return comment;
+  }
+
+  @Get("workspaces/:workspaceId/findings/:findingId/comments")
+  async findingComments(
+    @CurrentUser() user: UserContext,
+    @Param("workspaceId") workspaceId: string,
+    @Param("findingId") findingId: string,
+    @Query() query: Record<string, unknown>,
+  ) {
+    await this.tenant(user.id, workspaceId);
+    uuid(findingId, "findingId");
+    const finding = await this.db.finding.findFirst({
+      where: { id: findingId, workspaceId },
+      select: { id: true },
+    });
+    if (!finding) missing();
+    const { page, pageSize } = pageParams(query);
+    const where = { findingId };
+    const [items, total] = await this.db.$transaction([
+      this.db.findingComment.findMany({
+        where,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: { author: { select: { id: true, name: true } } },
+      }),
+      this.db.findingComment.count({ where }),
+    ]);
+    return pageResult(items, page, pageSize, total);
   }
 
   @Post("workspaces/:workspaceId/findings/:findingId/remediations")
@@ -1703,6 +1734,66 @@ export class ApiController {
   }
 
   @Public()
+  @Get("internal/v1/scans/next")
+  @HttpCode(200)
+  async nextWorkerScan(@Req() request: Request) {
+    this.requireWorker(request);
+    const scan = await this.db.scan.findFirst({
+      where: { status: "QUEUED" },
+      orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
+      include: {
+        application: { select: { id: true, name: true, packageName: true } },
+        version: { select: { id: true, versionName: true, versionCode: true } },
+        artifact: { select: { id: true, storageKey: true, sha256: true, actualSize: true, status: true } },
+      },
+    });
+    if (!scan) return { scan: null };
+    if (scan.artifact.status !== "AVAILABLE" || !scan.artifact.sha256) {
+      await this.db.scan.update({
+        where: { id: scan.id },
+        data: { status: "FAILED", completedAt: new Date(), failureCode: "ARTIFACT_NOT_AVAILABLE", failureMessage: "The scan artifact was not accepted." },
+      });
+      return { scan: null };
+    }
+    return {
+      scan: {
+        id: scan.id,
+        workspaceId: scan.workspaceId,
+        applicationId: scan.applicationId,
+        versionId: scan.versionId,
+        scanProfile: scan.scanProfile,
+        engines: scan.engines,
+        artifact: {
+          id: scan.artifact.id,
+          sha256: scan.artifact.sha256,
+          size: scan.artifact.actualSize ? String(scan.artifact.actualSize) : null,
+        },
+        application: scan.application,
+        version: scan.version,
+      },
+    };
+  }
+
+  @Public()
+  @Get("internal/v1/scans/:scanId/artifact")
+  async downloadWorkerArtifact(
+    @Param("scanId") scanId: string,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    this.requireWorker(request);
+    uuid(scanId, "scanId");
+    const scan = await this.db.scan.findFirst({
+      where: { id: scanId },
+      include: { artifact: { select: { storageKey: true, sha256: true, status: true } } },
+    });
+    if (!scan || scan.artifact.status !== "AVAILABLE") missing();
+    response.setHeader("Cache-Control", "private, no-store");
+    response.setHeader("Content-Type", "application/vnd.android.package-archive");
+    return response.sendFile(scan.artifact.storageKey, { root: storageRoot() });
+  }
+
+  @Public()
   @Post("internal/v1/scans/:scanId/stage")
   @HttpCode(200)
   async workerStage(
@@ -1845,6 +1936,39 @@ export class ApiController {
                 data: { findingId: finding.id, changeType: "finding.reopened_by_scan", previous: { status: priorStatus }, next: { status: "OPEN", scanId } },
               });
             }
+          }
+          const taxonomy = await tx.taxonomyVersion.upsert({
+            where: { name_version: { name: "APPGUARD-CORE", version: "1.0" } },
+            create: { name: "APPGUARD-CORE", version: "1.0" },
+            update: {},
+          });
+          const codeNames = item.primaryCode
+            ? [item.primaryCode, ...item.secondaryCodes]
+            : ["APPGUARD-UNKNOWN"];
+          for (const codeName of [...new Set(codeNames)].slice(0, 11)) {
+            const securityCode = await tx.securityCode.upsert({
+              where: { taxonomyVersionId_code: { taxonomyVersionId: taxonomy.id, code: codeName } },
+              create: { taxonomyVersionId: taxonomy.id, code: codeName, title: codeName === "APPGUARD-UNKNOWN" ? "Unclassified finding" : codeName },
+              update: {},
+            });
+            await tx.findingCodeAssignment.upsert({
+              where: {
+                findingId_securityCodeId_source: {
+                  findingId: finding.id,
+                  securityCodeId: securityCode.id,
+                  source: "ENGINE",
+                },
+              },
+              create: {
+                findingId: finding.id,
+                securityCodeId: securityCode.id,
+                source: "ENGINE",
+                confidence: item.confidence ?? null,
+              },
+              update: {
+                confidence: item.confidence ?? null,
+              },
+            });
           }
           const occurrenceKey = sha256(`${item.engineName}\0${item.ruleId}\0${item.location ?? ""}`).slice(0, 64);
           const occurrence = await tx.scanFinding.upsert({
@@ -2018,6 +2142,8 @@ type NormalizedWorkerFinding = {
   packageName: string;
   title: string;
   description: string;
+  primaryCode?: string;
+  secondaryCodes: string[];
   severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
   exploitability: "CONFIRMED" | "CONDITIONAL" | "UNKNOWN";
   validationStatus: "UNREVIEWED" | "POTENTIAL" | "OBSERVED" | "CONFIRMED" | "INCONCLUSIVE";
@@ -2043,15 +2169,21 @@ function normalizeWorkerFinding(input: Record<string, unknown>, packageName: str
   const engineName = requiredString("engineName", 80);
   if (!PROFILE_ENGINES.has(engineName)) bad("Worker submitted an unsupported engine.");
   const ruleId = requiredString("ruleId", 120);
-  const title = requiredString("title", 255);
-  const description = requiredString("description", 4000);
+  const title = redactSensitiveText(requiredString("title", 255), 255);
+  const description = redactSensitiveText(requiredString("description", 4000), 4000);
+  const primaryCode = item.primaryCode === undefined ? undefined : cleanText(String(item.primaryCode), 40).toUpperCase();
+  const secondaryCodes = item.secondaryCodes === undefined
+    ? []
+    : Array.isArray(item.secondaryCodes)
+      ? item.secondaryCodes.map((code) => cleanText(String(code), 40).toUpperCase()).slice(0, 10)
+      : (() => { bad("Worker secondaryCodes must be an array."); })();
   const severity = parseSeverity(String(item.severity));
   const exploitability = item.exploitability === undefined ? "UNKNOWN" : String(item.exploitability);
   if (!["CONFIRMED", "CONDITIONAL", "UNKNOWN"].includes(exploitability)) bad("Unsupported exploitability.");
   const validationStatus = item.validationStatus === undefined ? "POTENTIAL" : String(item.validationStatus);
   const validValidation = parseValidationStatus(validationStatus);
-  const component = item.component === undefined ? undefined : cleanText(String(item.component), 255);
-  const location = item.location === undefined ? undefined : cleanText(String(item.location), 500);
+  const component = item.component === undefined ? undefined : redactSensitiveText(String(item.component), 255);
+  const location = item.location === undefined ? undefined : redactSensitiveText(String(item.location), 500);
   const findingPackage = item.packageName === undefined ? packageName : cleanText(String(item.packageName), 255);
   if (!findingPackage) bad("Worker findings must include the package identity extracted from the APK.");
   if (packageName && findingPackage !== packageName) bad("Worker finding package identity does not match the scan APK.");
@@ -2069,8 +2201,8 @@ function normalizeWorkerFinding(input: Record<string, unknown>, packageName: str
       idempotencyKey: sha256(`${engineName}\0${ruleId}\0${location ?? ""}\0${String(value.summary)}`).slice(0, 36),
       grade: grade as "E0" | "E1" | "E2" | "E3",
       polarity: polarity as "SUPPORTS" | "CONTRADICTS",
-      summary: cleanText(String(value.summary ?? ""), 1000),
-      extractedValue: value.extractedValue === undefined ? undefined : cleanText(String(value.extractedValue), 4000),
+      summary: redactSensitiveText(String(value.summary ?? ""), 1000),
+      extractedValue: value.extractedValue === undefined ? undefined : redactSensitiveText(String(value.extractedValue), 4000),
     };
   }
 
@@ -2080,6 +2212,8 @@ function normalizeWorkerFinding(input: Record<string, unknown>, packageName: str
     packageName: findingPackage,
     title,
     description,
+    primaryCode,
+    secondaryCodes,
     severity,
     exploitability: exploitability as "CONFIRMED" | "CONDITIONAL" | "UNKNOWN",
     validationStatus: validValidation,

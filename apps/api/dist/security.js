@@ -6,6 +6,7 @@ exports.canTransitionScan = canTransitionScan;
 exports.canTransitionFinding = canTransitionFinding;
 exports.canTransitionRemediation = canTransitionRemediation;
 exports.sha256 = sha256;
+exports.redactSensitiveText = redactSensitiveText;
 exports.opaqueToken = opaqueToken;
 exports.safeEqual = safeEqual;
 exports.signAccessToken = signAccessToken;
@@ -57,6 +58,16 @@ function canTransitionRemediation(from, to) {
 }
 function sha256(value) {
     return (0, node_crypto_1.createHash)("sha256").update(value).digest("hex");
+}
+function redactSensitiveText(value, max) {
+    if (value.length > max)
+        throw new Error("Sensitive text exceeds the allowed maximum.");
+    return value
+        .replace(/(?:password|secret|token|authorization|api[_-]?key)\s*[=:]\s*[^\s,;]+/gi, "$1=[REDACTED]")
+        .replace(/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, "[REDACTED]")
+        .replace(/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g, "[REDACTED]")
+        .replace(/\b(?:[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{10,})\b/g, "[REDACTED]")
+        .slice(0, max);
 }
 function opaqueToken(bytes = 32) {
     return (0, node_crypto_1.randomBytes)(bytes).toString("base64url");
