@@ -1,69 +1,121 @@
-import Image from "next/image";
-
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="page">
+      <div className="page-header">
+        <div>
+          <p className="eyebrow">Workspace not connected</p>
+          <h1>Security overview</h1>
+          <p>Monitor application security, review evidence, and track verified fixes.</p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
+        <div className="page-actions">
+          <a className="button button-secondary" href="/findings">
+            View findings
           </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
+          <a className="button button-primary" href="/applications">
+            Add application
           </a>
         </div>
-      </main>
+      </div>
+
+      <section className="metric-grid" aria-label="Security metrics">
+        {[
+          ["Applications monitored", "Unavailable", "Requires workspace API"],
+          ["Open findings", "Unavailable", "Requires scan data"],
+          ["Critical + high", "Unavailable", "Requires finding data"],
+          ["Verified fixes", "Unavailable", "Requires verification data"],
+        ].map(([label, value, detail]) => (
+          <article className="metric-card" key={label}>
+            <span className="metric-label">{label}</span>
+            <strong className="metric-value">{value}</strong>
+            <span className="metric-detail">{detail}</span>
+          </article>
+        ))}
+      </section>
+
+      <section className="dashboard-grid">
+        <article className="panel">
+          <div className="panel-header">
+            <div>
+              <h2>Findings by severity</h2>
+              <p>Current open findings</p>
+            </div>
+          </div>
+          <div className="empty-panel">
+            <span className="empty-icon">S</span>
+            <strong>No severity data</strong>
+            <p>Connect the API and add an application to see severity distribution.</p>
+          </div>
+        </article>
+
+        <article className="panel">
+          <div className="panel-header">
+            <div>
+              <h2>Evidence distribution</h2>
+              <p>Evidence grade describes supporting evidence, not severity.</p>
+            </div>
+          </div>
+          <div className="evidence-scale" aria-label="Evidence grades E0 through E3">
+            {[
+              ["E0", "General assertion"],
+              ["E1", "Static indicator"],
+              ["E2", "Observed behaviour"],
+              ["E3", "Demonstrated violation"],
+            ].map(([grade, label]) => (
+              <div className="evidence-row" key={grade}>
+                <strong>{grade}</strong>
+                <span>{label}</span>
+                <em>Unavailable</em>
+              </div>
+            ))}
+          </div>
+        </article>
+
+        <article className="panel">
+          <div className="panel-header">
+            <div>
+              <h2>Recent scans</h2>
+              <p>Latest analysis activity</p>
+            </div>
+            <a href="/scans">View all</a>
+          </div>
+          <div className="empty-panel compact">
+            <strong>No scans yet</strong>
+            <p>Upload a validated APK version to start the first analysis.</p>
+          </div>
+        </article>
+
+        <article className="panel">
+          <div className="panel-header">
+            <div>
+              <h2>Remediation progress</h2>
+              <p>Canonical task lifecycle</p>
+            </div>
+            <a href="/remediation">View all</a>
+          </div>
+          <div className="remediation-state">
+            {["Open", "In progress", "Ready for verification", "Verified"].map((status) => (
+              <div key={status}>
+                <span>{status}</span>
+                <strong>—</strong>
+              </div>
+            ))}
+          </div>
+        </article>
+
+        <article className="panel attention-panel">
+          <div className="panel-header">
+            <div>
+              <h2>Items requiring attention</h2>
+              <p>Prioritized by risk and workflow state</p>
+            </div>
+            <a href="/findings">View all</a>
+          </div>
+          <div className="empty-panel compact">
+            <strong>Nothing available to review</strong>
+            <p>Attention items will appear after workspace data is connected.</p>
+          </div>
+        </article>
+      </section>
     </div>
   );
 }
