@@ -31,6 +31,26 @@ function authHeaders(extra: Record<string, string> = {}): Record<string, string>
   return { Authorization: `Bearer ${workerToken ?? ""}`, ...extra };
 }
 
+async function* responseChunks(
+  stream: ReadableStream<Uint8Array>,
+): AsyncGenerator<Uint8Array> {
+  const reader = stream.getReader();
+  let complete = false;
+  try {
+    while (true) {
+      const result = await reader.read();
+      if (result.done) {
+        complete = true;
+        return;
+      }
+      yield result.value;
+    }
+  } finally {
+    if (!complete) await reader.cancel();
+    reader.releaseLock();
+  }
+}
+
 async function postJson(path: string, body: object): Promise<Response> {
   return fetch(`${apiBase}/${path}`, {
     method: "POST",
@@ -69,7 +89,7 @@ async function downloadArtifact(scan: WorkerScan, destination: string): Promise<
   });
   try {
     await pipeline(
-      Readable.from(response.body),
+      Readable.from(responseChunks(response.body)),
       verifier,
       createWriteStream(destination, { flags: "wx", mode: 0o600 }),
     );
@@ -126,8 +146,8 @@ async function processScan(scan: WorkerScan): Promise<void> {
     await submitResult(scan.id, {
       status: "COMPLETED",
       packageName: result.packageName,
-      versionName: scan.version.versionName,
-      versionCode: scan.version.versionCode,
+      versionName: result.versionName,
+      versionCode: result.versionCode,
       findings: result.findings,
       warnings: [],
       engineRuns: [{

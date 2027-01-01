@@ -20,6 +20,9 @@
 # production
 /build
 /.appguard-storage/
+/apps/api/dist/
+/apps/scanner-worker/dist/
+/packages/database/dist/
 
 # misc
 .DS_Store

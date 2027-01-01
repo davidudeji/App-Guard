@@ -1,12 +1,15 @@
-import "dotenv/config";
+import dotenv from "dotenv";
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
 import { NestFactory } from "@nestjs/core";
 import { ValidationPipe } from "@nestjs/common";
 import helmet from "helmet";
 import { json } from "express";
 import { SwaggerModule, DocumentBuilder } from "@nestjs/swagger";
 import { AppModule } from "./app.module";
+
+dotenv.config({ path: resolve(__dirname, "../../../.env") });
 
 async function bootstrap(): Promise<void> {
   if (!process.env.DATABASE_URL) {

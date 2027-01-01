@@ -36,22 +36,23 @@ export async function runMobSfScan(
   packageName: string,
   baseUrl: string,
   apiKey: string,
-): Promise<{ packageName: string; findings: MobSfFinding[] }> {
+): Promise<{ packageName: string; versionName: string; versionCode: number; findings: MobSfFinding[] }> {
   if (!baseUrl || !apiKey) throw new Error("MobSF integration requires MOBSF_API_URL and MOBSF_API_KEY.");
   const bytes = await readFile(apkPath);
-  const form = new FormData();
-  form.set("file", new Blob([bytes], { type: "application/vnd.android.package-archive" }), fileName);
-  let upload = await fetch(`${baseUrl.replace(/\/$/, "")}/api/v1/upload`, {
-    method: "POST",
-    headers: { Authorization: `Token ${apiKey}` },
-    body: form,
-  });
-  if (!upload.ok) {
-    upload = await fetch(`${baseUrl.replace(/\/$/, "")}/api/v1/upload`, {
+  const uploadUrl = `${baseUrl.replace(/\/$/, "")}/api/v1/upload`;
+  const uploadFile = (authorization: string) => {
+    const form = new FormData();
+    form.set("file", new Blob([bytes], { type: "application/vnd.android.package-archive" }), fileName);
+    return fetch(uploadUrl, {
       method: "POST",
-      headers: { Authorization: apiKey },
+      headers: { Authorization: authorization },
       body: form,
+      signal: AbortSignal.timeout(30 * 60 * 1000),
     });
+  };
+  let upload = await uploadFile(`Token ${apiKey}`);
+  if (!upload.ok) {
+    upload = await uploadFile(apiKey);
   }
   if (!upload.ok) throw new Error(`MobSF upload failed with status ${upload.status}.`);
   const uploadPayload = await upload.json() as { hash?: string; file_name?: string };
@@ -65,11 +66,13 @@ export async function runMobSfScan(
       scan_type: "apk",
       file_name: uploadPayload.file_name ?? fileName,
     }),
+    signal: AbortSignal.timeout(30 * 60 * 1000),
   });
   if (!scan.ok) throw new Error(`MobSF scan failed with status ${scan.status}.`);
 
   const report = await fetch(`${baseUrl.replace(/\/$/, "")}/api/v1/report_json?hash=${encodeURIComponent(uploadPayload.hash)}`, {
     headers: { Authorization: `Token ${apiKey}` },
+    signal: AbortSignal.timeout(30 * 60 * 1000),
   });
   if (!report.ok) throw new Error(`MobSF report failed with status ${report.status}.`);
   const reportPayload = await report.json() as Record<string, unknown>;
@@ -111,7 +114,22 @@ export async function runMobSfScan(
   }
 
   const reportedPackage = typeof reportPayload.package_name === "string"
-    ? reportPayload.package_name
-    : packageName;
-  return { packageName: reportedPackage, findings };
+    ? reportPayload.package_name.trim()
+    : "";
+  const reportedVersionName = typeof reportPayload.version_name === "string"
+    ? reportPayload.version_name.trim()
+    : "";
+  const versionCode = Number(reportPayload.version_code);
+  if (
+    !/^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/.test(reportedPackage) ||
+    !reportedVersionName ||
+    !Number.isSafeInteger(versionCode) ||
+    versionCode < 0
+  ) {
+    throw new Error("MobSF report did not include valid APK package and version metadata.");
+  }
+  if (packageName && packageName !== reportedPackage) {
+    throw new Error("MobSF package metadata does not match the registered application.");
+  }
+  return { packageName: reportedPackage, versionName: reportedVersionName, versionCode, findings };
 }

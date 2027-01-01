@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "nodemon --watch src --ext ts --exec \"npm run build && node dist/main.js\"",
+    "dev": "nodemon --watch src --ext ts --exec \"npm run build && node scripts/start.mjs\"",
     "build": "tsc -p tsconfig.json",
-    "start": "node dist/main.js",
+    "start": "node scripts/start.mjs",
     "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {

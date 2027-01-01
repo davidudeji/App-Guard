@@ -1,36 +1,37 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AppGuard
 
-## Getting Started
+AppGuard is an Android application security workflow. The current implementation includes a Next.js web app, a NestJS API, a PostgreSQL/Prisma database package, and an isolated MobSF scanner-worker process.
 
-First, run the development server:
+## Local development
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+1. Install dependencies with `npm install`.
+2. Copy `.env.example` to `.env` and replace `AUTH_SECRET` with a random value of at least 32 characters.
+3. Start local PostgreSQL and Mailpit with `docker compose up -d postgres mailpit`.
+4. Apply database migrations with `npm run db:migrate`.
+5. Start the API and web app together with `npm run dev:all`. Alternatively, run `npm run api:dev` and `npm run dev` in separate terminals.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The web app is available at `http://localhost:3000`; the API and Swagger UI are available at `http://localhost:4000/api/v1` and `http://localhost:4000/api/v1/docs`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Scanner worker
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Configure the separate worker and MobSF service using [apps/scanner-worker/README.md](./apps/scanner-worker/README.md). Scans remain queued until a worker is running. The worker currently claims scans by polling the API; reliable Redis/BullMQ dispatch and recovery leases are not yet implemented.
 
-## Learn More
+## Local development admin
 
-To learn more about Next.js, take a look at the following resources:
+The API seeds an owner account and local workspace only when `NODE_ENV` is not `production` and `ENABLE_DEV_ADMIN=true`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Local credentials:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- Email: `admin@appguard.local`
+- Password: `Dev-Admin-2027!`
+- Workspace slug: `local-admin`
 
-## Deploy on Vercel
+These credentials are for local development only. Do not enable development seeding or reuse this password outside isolated development environments.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Validation
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `npm run build` — build the web application.
+- `npm run api:build` — build the database package and API.
+- `npm run api:test` — run focused API tests.
+- `npm run scanner-worker:build` — type-check and build the scanner worker.
+- `npm run build:all` — build all three applications.

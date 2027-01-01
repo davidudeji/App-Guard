@@ -16,6 +16,7 @@ import {
   verifyAccessToken,
 } from "../src/security";
 import type { DatabaseService } from "../src/database.service";
+import { ensureDevelopmentAdmin } from "../src/database.service";
 
 test("bearer sessions reject tampering, expiry, and wrong claims", () => {
   const secret = "test-only-secret-that-is-long-enough-for-hmac";
@@ -52,8 +53,56 @@ test("finding fingerprints are stable and include scanner rule context", () => {
 test("sensitive evidence values are redacted before persistence", () => {
   const text = "password=correct-horse secret: hidden token: abcdefghijklmnopqrstuvwxyz Authorization=Bearer xyz";
   const redacted = redactSensitiveText(text, 1000);
-  assert.doesNotMatch(redacted, /correct-horse|hidden|Bearer xyz|authorization=/i);
+  assert.doesNotMatch(redacted, /correct-horse|hidden|Bearer|xyz/i);
   assert.match(redacted, /\[REDACTED\]/);
+  assert.throws(() => redactSensitiveText("oversized", 3), /exceeds the allowed maximum/);
+});
+
+test("worker claims are atomic and only claim a queued scan once", async () => {
+  const originalToken = process.env.WORKER_TOKEN;
+  const secret = "test-worker-token-that-is-long-enough-for-validation";
+  process.env.WORKER_TOKEN = secret;
+  const scan = {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    workspaceId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    applicationId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    versionId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    scanProfile: "STANDARD",
+    engines: ["MOBSF"],
+    application: { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", name: "Test", packageName: null },
+    version: { id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", versionName: "1.0", versionCode: 1 },
+    artifact: { id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", storageKey: "artifact.apk", sha256: "a".repeat(64), actualSize: 1n, status: "AVAILABLE" },
+  };
+  const updates: Record<string, unknown>[] = [];
+  const transaction = {
+    scan: {
+      updateMany: async (input: Record<string, unknown>) => {
+        updates.push(input);
+        return { count: 1 };
+      },
+    },
+    outboxEvent: { create: async () => undefined },
+    auditLog: { create: async () => undefined },
+  };
+  const database = {
+    scan: { findFirst: async () => scan },
+    $transaction: async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction),
+  };
+  try {
+    const controller = new ApiController(database as unknown as DatabaseService);
+    const result = await controller.nextWorkerScan({
+      headers: { authorization: `Bearer ${secret}` },
+    } as unknown as Request);
+    assert.equal((result as { scan: { id: string } }).scan.id, scan.id);
+    assert.deepEqual(updates[0], {
+      where: { id: scan.id, status: "QUEUED" },
+      data: { status: "UPLOAD_VALIDATING", startedAt: updates[0].data && (updates[0].data as Record<string, unknown>).startedAt },
+    });
+    assert.ok((updates[0].data as Record<string, unknown>).startedAt instanceof Date);
+  } finally {
+    if (originalToken === undefined) delete process.env.WORKER_TOKEN;
+    else process.env.WORKER_TOKEN = originalToken;
+  }
 });
 
 test("workspace-scoped finding lookup does not return another tenant's resource", async () => {
@@ -160,4 +209,70 @@ test("duplicate terminal worker results are replay-safe", async () => {
     status: "COMPLETED",
     findingCount: 3,
   });
+});
+
+test("development admin seeding is disabled in production", async () => {
+  const originalEnvironment = {
+    NODE_ENV: process.env.NODE_ENV,
+    ENABLE_DEV_ADMIN: process.env.ENABLE_DEV_ADMIN,
+  };
+  let calls = 0;
+  try {
+    process.env.NODE_ENV = "production";
+    process.env.ENABLE_DEV_ADMIN = "true";
+    await ensureDevelopmentAdmin({
+      user: { upsert: async () => { calls += 1; return {}; } },
+    } as never);
+    assert.equal(calls, 0);
+  } finally {
+    if (originalEnvironment.NODE_ENV === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalEnvironment.NODE_ENV;
+    if (originalEnvironment.ENABLE_DEV_ADMIN === undefined) delete process.env.ENABLE_DEV_ADMIN;
+    else process.env.ENABLE_DEV_ADMIN = originalEnvironment.ENABLE_DEV_ADMIN;
+  }
+});
+
+test("development admin seeding creates owner membership", async () => {
+  const originalEnvironment = {
+    NODE_ENV: process.env.NODE_ENV,
+    ENABLE_DEV_ADMIN: process.env.ENABLE_DEV_ADMIN,
+  };
+  const calls: Record<string, unknown>[] = [];
+  try {
+    process.env.NODE_ENV = "development";
+    process.env.ENABLE_DEV_ADMIN = "true";
+    process.env.DEV_ADMIN_EMAIL = "admin@appguard.local";
+    process.env.DEV_ADMIN_PASSWORD = "Dev-Admin-2027!";
+    process.env.DEV_ADMIN_NAME = "Local Administrator";
+    process.env.DEV_ADMIN_WORKSPACE_SLUG = "local-admin";
+    await ensureDevelopmentAdmin({
+      user: {
+        upsert: async ({ where, create, update }: { where: unknown; create: unknown; update: unknown }) => {
+          calls.push({ model: "user", where, create, update });
+          return { id: "user-1", email: "admin@appguard.local" };
+        },
+      },
+      workspace: {
+        upsert: async ({ where, create, update }: { where: unknown; create: unknown; update: unknown }) => {
+          calls.push({ model: "workspace", where, create, update });
+          return { id: "workspace-1" };
+        },
+      },
+      workspaceMember: {
+        upsert: async ({ where, create, update }: { where: unknown; create: unknown; update: unknown }) => {
+          calls.push({ model: "workspaceMember", where, create, update });
+          return { id: "member-1" };
+        },
+      },
+    } as never);
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0].model, "user");
+    assert.equal(calls[1].model, "workspace");
+    assert.deepEqual((calls[2].create as Record<string, unknown>).role, "OWNER");
+  } finally {
+    if (originalEnvironment.NODE_ENV === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalEnvironment.NODE_ENV;
+    if (originalEnvironment.ENABLE_DEV_ADMIN === undefined) delete process.env.ENABLE_DEV_ADMIN;
+    else process.env.ENABLE_DEV_ADMIN = originalEnvironment.ENABLE_DEV_ADMIN;
+  }
 });

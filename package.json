@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "dev": "next dev",
+    "dev:all": "node scripts/dev-all.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -17,7 +18,9 @@
     "api:start": "npm run start -w @appguard/api",
     "api:test": "npm run build -w @appguard/database && npm run test -w @appguard/api",
     "scanner-worker:build": "npm run build -w @appguard/scanner-worker",
-    "build:all": "npm run build && npm run api:build",
+    "scanner-worker:dev": "npm run dev -w @appguard/scanner-worker",
+    "scanner-worker:start": "npm run start -w @appguard/scanner-worker",
+    "build:all": "npm run build && npm run api:build && npm run scanner-worker:build",
     "db:generate": "npm run generate -w @appguard/database",
     "db:migrate": "npm run migrate -w @appguard/database"
   },
