@@ -2,7 +2,7 @@
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
 import { AppWindow, CircleAlert, LoaderCircle, Plus, Upload } from "lucide-react";
-import { apiRequest, PageResult } from "../lib/api";
+import { apiRequest } from "../lib/api";
 
 type Workspace = { id: string; name: string; slug: string };
 type Application = {
@@ -57,11 +57,11 @@ export default function ApplicationsPage() {
 
   useEffect(() => {
     let active = true;
-    apiRequest<PageResult<Workspace>>("workspaces?page=1&pageSize=100")
+    apiRequest<Workspace[]>("workspaces?page=1&pageSize=100")
       .then((result) => {
         if (!active) return;
-        setWorkspaces(result.data);
-        if (result.data[0]) setWorkspaceId(result.data[0].id);
+        setWorkspaces(result);
+        if (result[0]) setWorkspaceId(result[0].id);
       })
       .catch((cause: unknown) => {
         if (active) setError(apiErrorMessage(cause));
@@ -77,12 +77,12 @@ export default function ApplicationsPage() {
   useEffect(() => {
     if (!workspaceId) return;
     let active = true;
-    apiRequest<PageResult<Application>>(
+    apiRequest<Application[]>(
       `workspaces/${workspaceId}/applications?page=1&pageSize=100`,
     )
       .then((result) => {
         if (active) {
-          setApplications(result.data);
+          setApplications(result);
           setLoadedWorkspaceId(workspaceId);
         }
       })
@@ -167,10 +167,10 @@ export default function ApplicationsPage() {
     setExpandedId(applicationId);
     setError("");
     try {
-      const result = await apiRequest<PageResult<AppVersion>>(
+      const result = await apiRequest<AppVersion[]>(
         `workspaces/${workspaceId}/applications/${applicationId}/versions?page=1&pageSize=100`,
       );
-      setVersions((current) => ({ ...current, [applicationId]: result.data }));
+      setVersions((current) => ({ ...current, [applicationId]: result }));
     } catch (cause) {
       setError(apiErrorMessage(cause));
     }
