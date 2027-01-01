@@ -1,0 +1,628 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING_DELETION
+}
+enum WorkspaceStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  DEVELOPER
+  VIEWER
+}
+enum ApplicationStatus {
+  ACTIVE
+  ARCHIVED
+}
+enum AppVersionStatus {
+  UPLOADING
+  VALIDATING
+  READY
+  REJECTED
+  FAILED
+}
+enum UploadStatus {
+  PENDING
+  UPLOADED
+  VALIDATING
+  AVAILABLE
+  REJECTED
+  EXPIRED
+}
+enum ScanStatus {
+  QUEUED
+  UPLOAD_VALIDATING
+  EXTRACTING_METADATA
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+  TIMED_OUT
+}
+enum EngineRunStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  PARTIAL
+  FAILED
+  TIMED_OUT
+}
+enum Severity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+  INFO
+}
+enum Exploitability {
+  CONFIRMED
+  CONDITIONAL
+  UNKNOWN
+}
+enum ValidationStatus {
+  UNREVIEWED
+  POTENTIAL
+  OBSERVED
+  CONFIRMED
+  INCONCLUSIVE
+}
+enum FindingStatus {
+  OPEN
+  ACCEPTED_RISK
+  FIXED
+  FALSE_POSITIVE
+  INCONCLUSIVE
+  ARCHIVED
+}
+enum EvidenceGrade {
+  E0
+  E1
+  E2
+  E3
+}
+enum EvidencePolarity {
+  SUPPORTS
+  CONTRADICTS
+}
+enum ClassificationSource {
+  ENGINE
+  RULE
+  MANUAL
+}
+enum RemediationStatus {
+  OPEN
+  IN_PROGRESS
+  BLOCKED
+  READY_FOR_VERIFICATION
+  COMPLETED
+  CANCELLED
+}
+enum VerificationOutcome {
+  PENDING
+  FIXED
+  REGRESSED
+  REMAINS
+  INCONCLUSIVE
+  UNABLE_TO_VERIFY
+}
+enum ReportStatus {
+  QUEUED
+  GENERATING
+  COMPLETED
+  FAILED
+  EXPIRED
+}
+enum ReportFormat {
+  PDF
+  CSV
+  XLSX
+}
+
+model User {
+  id               String      @id @default(uuid()) @db.Uuid
+  email            String      @unique @db.VarChar(320)
+  name             String      @db.VarChar(120)
+  passwordHash     String      @db.VarChar(255)
+  status           UserStatus  @default(ACTIVE)
+  emailVerifiedAt  DateTime?   @db.Timestamptz(6)
+  createdAt        DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime    @updatedAt @db.Timestamptz(6)
+  sessions         Session[]
+  resetTokens      PasswordResetToken[]
+  memberships      WorkspaceMember[]
+  ownedWorkspaces  Workspace[] @relation("WorkspaceOwner")
+  invitationsSent  WorkspaceInvitation[] @relation("InvitationSender")
+  findingAssignments Finding[] @relation("FindingAssignee")
+  remediationAssignments Remediation[] @relation("RemediationAssignee")
+  findingComments FindingComment[]
+  auditEvents      AuditLog[]
+
+  @@map("users")
+}
+
+model Session {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  expiresAt  DateTime  @db.Timestamptz(6)
+  revokedAt  DateTime? @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(6)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("sessions")
+}
+
+model PasswordResetToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  tokenHash  String    @unique @db.VarChar(64)
+  expiresAt  DateTime  @db.Timestamptz(6)
+  consumedAt DateTime? @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(6)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model Workspace {
+  id        String          @id @default(uuid()) @db.Uuid
+  name      String          @db.VarChar(120)
+  slug      String          @unique @db.VarChar(63)
+  ownerId   String          @db.Uuid
+  status    WorkspaceStatus @default(ACTIVE)
+  createdAt DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime        @updatedAt @db.Timestamptz(6)
+  owner     User            @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  members   WorkspaceMember[]
+  invitations WorkspaceInvitation[]
+  applications Application[]
+  versions  AppVersion[]
+  uploads   ArtifactUpload[]
+  scans     Scan[]
+  findings  Finding[]
+  remediations Remediation[]
+  verifications Verification[]
+  reports   Report[]
+  auditLogs AuditLog[]
+  outbox    OutboxEvent[]
+
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          String        @id @default(uuid()) @db.Uuid
+  workspaceId String        @db.Uuid
+  userId      String        @db.Uuid
+  role        WorkspaceRole @default(VIEWER)
+  joinedAt    DateTime      @default(now()) @db.Timestamptz(6)
+  createdAt   DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime      @updatedAt @db.Timestamptz(6)
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([workspaceId, userId])
+  @@index([userId, createdAt])
+  @@index([workspaceId, role])
+  @@map("workspace_members")
+}
+
+model WorkspaceInvitation {
+  id          String        @id @default(uuid()) @db.Uuid
+  workspaceId String        @db.Uuid
+  email       String        @db.VarChar(320)
+  role        WorkspaceRole
+  tokenHash   String        @unique @db.VarChar(64)
+  invitedById String        @db.Uuid
+  expiresAt   DateTime      @db.Timestamptz(6)
+  acceptedAt  DateTime?     @db.Timestamptz(6)
+  createdAt   DateTime      @default(now()) @db.Timestamptz(6)
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  invitedBy   User          @relation("InvitationSender", fields: [invitedById], references: [id], onDelete: Restrict)
+
+  @@index([workspaceId, email, expiresAt])
+  @@map("workspace_invitations")
+}
+
+model Application {
+  id          String            @id @default(uuid()) @db.Uuid
+  workspaceId String            @db.Uuid
+  name        String            @db.VarChar(120)
+  platform    String            @default("ANDROID") @db.VarChar(20)
+  description String?           @db.VarChar(2000)
+  packageName String?           @db.VarChar(255)
+  status      ApplicationStatus @default(ACTIVE)
+  createdAt   DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime          @updatedAt @db.Timestamptz(6)
+  workspace   Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  versions    AppVersion[]
+  scans       Scan[]
+  findings    Finding[]
+  reports     Report[]
+
+  @@unique([workspaceId, packageName])
+  @@index([workspaceId, status, updatedAt])
+  @@map("applications")
+}
+
+model AppVersion {
+  id                String          @id @default(uuid()) @db.Uuid
+  workspaceId       String          @db.Uuid
+  applicationId     String          @db.Uuid
+  versionName       String          @db.VarChar(100)
+  versionCode       Int
+  releaseLabel      String?         @db.VarChar(120)
+  extractedPackage  String?         @db.VarChar(255)
+  extractedVersion  String?         @db.VarChar(100)
+  extractedCode     Int?
+  status            AppVersionStatus @default(UPLOADING)
+  createdAt         DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime        @updatedAt @db.Timestamptz(6)
+  workspace         Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  application       Application     @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  uploads           ArtifactUpload[]
+  scans             Scan[]
+  verifications     Verification[]
+
+  @@unique([applicationId, versionCode])
+  @@index([workspaceId, applicationId, createdAt])
+  @@map("app_versions")
+}
+
+model ArtifactUpload {
+  id           String       @id @default(uuid()) @db.Uuid
+  workspaceId  String       @db.Uuid
+  versionId    String       @db.Uuid
+  status       UploadStatus @default(PENDING)
+  idempotencyKey String?    @db.VarChar(128)
+  requestHash  String?      @db.VarChar(64)
+  storageKey   String       @unique @db.VarChar(255)
+  tokenHash    String       @unique @db.VarChar(64)
+  expectedSize BigInt
+  actualSize   BigInt?
+  sha256       String?      @db.VarChar(64)
+  expiresAt    DateTime     @db.Timestamptz(6)
+  completedAt  DateTime?    @db.Timestamptz(6)
+  createdAt    DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime     @updatedAt @db.Timestamptz(6)
+  workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  version      AppVersion   @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  scans        Scan[]
+
+  @@index([workspaceId, versionId, status])
+  @@unique([workspaceId, idempotencyKey])
+  @@map("artifact_uploads")
+}
+
+model Scan {
+  id             String      @id @default(uuid()) @db.Uuid
+  workspaceId    String      @db.Uuid
+  applicationId  String      @db.Uuid
+  versionId      String      @db.Uuid
+  artifactId     String      @db.Uuid
+  requestedById  String      @db.Uuid
+  status         ScanStatus  @default(QUEUED)
+  scanProfile    String      @db.VarChar(40)
+  engines        Json
+  idempotencyKey String?     @db.VarChar(128)
+  requestHash    String?     @db.VarChar(64)
+  queuedAt       DateTime    @default(now()) @db.Timestamptz(6)
+  startedAt      DateTime?   @db.Timestamptz(6)
+  completedAt    DateTime?   @db.Timestamptz(6)
+  failureCode    String?     @db.VarChar(80)
+  failureMessage String?     @db.VarChar(500)
+  createdAt      DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime    @updatedAt @db.Timestamptz(6)
+  workspace      Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  application    Application @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  version        AppVersion  @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  artifact       ArtifactUpload @relation(fields: [artifactId], references: [id], onDelete: Restrict)
+  engineRuns     ScanEngineRun[]
+  occurrences    ScanFinding[]
+  verifications  Verification[]
+  reports        Report[]
+
+  @@unique([workspaceId, idempotencyKey])
+  @@index([workspaceId, createdAt])
+  @@index([applicationId, createdAt])
+  @@index([versionId, createdAt])
+  @@index([status, createdAt])
+  @@map("scans")
+}
+
+model OutboxEvent {
+  id           String    @id @default(uuid()) @db.Uuid
+  workspaceId  String?   @db.Uuid
+  aggregateType String  @db.VarChar(80)
+  aggregateId  String    @db.Uuid
+  eventType    String    @db.VarChar(100)
+  payload      Json
+  occurredAt   DateTime  @default(now()) @db.Timestamptz(6)
+  publishedAt  DateTime? @db.Timestamptz(6)
+  attemptCount Int       @default(0)
+  lastError    String?   @db.VarChar(500)
+  workspace    Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+
+  @@index([publishedAt, occurredAt])
+  @@index([workspaceId, occurredAt])
+  @@map("outbox_events")
+}
+
+model ScanEngineRun {
+  id            String         @id @default(uuid()) @db.Uuid
+  scanId        String         @db.Uuid
+  engineName    String         @db.VarChar(80)
+  engineVersion String?        @db.VarChar(80)
+  profile       String         @db.VarChar(80)
+  status        EngineRunStatus @default(QUEUED)
+  config        Json
+  exitStatus    Int?
+  apkSha256     String         @db.VarChar(64)
+  startedAt     DateTime?      @db.Timestamptz(6)
+  completedAt   DateTime?      @db.Timestamptz(6)
+  warnings      Json?
+  rawOutputKey  String?        @db.VarChar(255)
+  createdAt     DateTime       @default(now()) @db.Timestamptz(6)
+  scan          Scan           @relation(fields: [scanId], references: [id], onDelete: Restrict)
+  occurrences   ScanFinding[]
+
+  @@unique([scanId, engineName])
+  @@index([scanId, status])
+  @@map("scan_engine_runs")
+}
+
+model Finding {
+  id                 String       @id @default(uuid()) @db.Uuid
+  workspaceId        String       @db.Uuid
+  applicationId      String       @db.Uuid
+  fingerprintVersion Int          @default(1)
+  fingerprint        String       @db.VarChar(64)
+  title              String       @db.VarChar(255)
+  description        String       @db.VarChar(4000)
+  severity           Severity
+  exploitability     Exploitability @default(UNKNOWN)
+  validationStatus   ValidationStatus @default(POTENTIAL)
+  status             FindingStatus @default(OPEN)
+  assignedToId       String?      @db.Uuid
+  firstDetectedAt    DateTime     @default(now()) @db.Timestamptz(6)
+  lastDetectedAt     DateTime     @default(now()) @db.Timestamptz(6)
+  version            Int          @default(1)
+  createdAt          DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime     @updatedAt @db.Timestamptz(6)
+  workspace          Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  application        Application  @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  assignedTo         User?        @relation("FindingAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  occurrences        ScanFinding[]
+  history            FindingHistory[]
+  evidence           Evidence[]
+  codeAssignments    FindingCodeAssignment[]
+  comments           FindingComment[]
+  remediations       Remediation[]
+  verifications      Verification[]
+
+  @@unique([applicationId, fingerprintVersion, fingerprint])
+  @@index([workspaceId, status, severity])
+  @@index([applicationId, status, severity])
+  @@index([workspaceId, lastDetectedAt])
+  @@index([assignedToId, status])
+  @@map("findings")
+}
+
+model FindingComment {
+  id        String   @id @default(uuid()) @db.Uuid
+  findingId String   @db.Uuid
+  authorId  String   @db.Uuid
+  body      String   @db.VarChar(4000)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  finding   Finding  @relation(fields: [findingId], references: [id], onDelete: Restrict)
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([findingId, createdAt])
+  @@map("finding_comments")
+}
+
+model ScanFinding {
+  id               String      @id @default(uuid()) @db.Uuid
+  workspaceId      String      @db.Uuid
+  scanId           String      @db.Uuid
+  findingId        String      @db.Uuid
+  engineRunId      String?     @db.Uuid
+  occurrenceKey    String      @db.VarChar(128)
+  resultState      String      @default("DETECTED") @db.VarChar(40)
+  confidence       Float?
+  observedAt       DateTime    @default(now()) @db.Timestamptz(6)
+  limitations      String?     @db.VarChar(1000)
+  scan             Scan        @relation(fields: [scanId], references: [id], onDelete: Restrict)
+  finding          Finding     @relation(fields: [findingId], references: [id], onDelete: Restrict)
+  engineRun        ScanEngineRun? @relation(fields: [engineRunId], references: [id], onDelete: SetNull)
+  evidence         Evidence[]
+
+  @@unique([scanId, findingId, occurrenceKey])
+  @@index([workspaceId, scanId])
+  @@index([findingId, observedAt])
+  @@map("scan_findings")
+}
+
+model TaxonomyVersion {
+  id        String        @id @default(uuid()) @db.Uuid
+  name      String        @db.VarChar(80)
+  version   String        @db.VarChar(40)
+  createdAt DateTime      @default(now()) @db.Timestamptz(6)
+  codes     SecurityCode[]
+
+  @@unique([name, version])
+  @@map("taxonomy_versions")
+}
+
+model SecurityCode {
+  id               String       @id @default(uuid()) @db.Uuid
+  taxonomyVersionId String      @db.Uuid
+  code             String       @db.VarChar(40)
+  title            String       @db.VarChar(255)
+  taxonomyVersion  TaxonomyVersion @relation(fields: [taxonomyVersionId], references: [id], onDelete: Restrict)
+  assignments      FindingCodeAssignment[]
+
+  @@unique([taxonomyVersionId, code])
+  @@map("security_codes")
+}
+
+model FindingCodeAssignment {
+  id                 String       @id @default(uuid()) @db.Uuid
+  findingId          String       @db.Uuid
+  securityCodeId     String       @db.Uuid
+  source             ClassificationSource
+  assignedById       String?      @db.Uuid
+  confidence         Float?
+  createdAt          DateTime     @default(now()) @db.Timestamptz(6)
+  finding            Finding      @relation(fields: [findingId], references: [id], onDelete: Restrict)
+  securityCode       SecurityCode @relation(fields: [securityCodeId], references: [id], onDelete: Restrict)
+
+  @@unique([findingId, securityCodeId, source])
+  @@map("finding_code_assignments")
+}
+
+model Evidence {
+  id             String          @id @default(uuid()) @db.Uuid
+  workspaceId    String          @db.Uuid
+  findingId      String          @db.Uuid
+  scanFindingId  String          @db.Uuid
+  sourceEngine   String          @db.VarChar(80)
+  sourceRuleId   String          @db.VarChar(120)
+  grade          EvidenceGrade
+  polarity       EvidencePolarity
+  summary        String          @db.VarChar(1000)
+  extractedValue String?         @db.VarChar(4000)
+  artifactSha256 String          @db.VarChar(64)
+  limitations    String?         @db.VarChar(1000)
+  collectedAt    DateTime        @default(now()) @db.Timestamptz(6)
+  finding        Finding         @relation(fields: [findingId], references: [id], onDelete: Restrict)
+  occurrence     ScanFinding     @relation(fields: [scanFindingId], references: [id], onDelete: Restrict)
+
+  @@index([workspaceId, findingId, collectedAt])
+  @@map("evidence")
+}
+
+model FindingHistory {
+  id        String   @id @default(uuid()) @db.Uuid
+  findingId String   @db.Uuid
+  actorId   String?  @db.Uuid
+  changeType String  @db.VarChar(80)
+  previous  Json?
+  next      Json?
+  reason    String?  @db.VarChar(1000)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  finding   Finding  @relation(fields: [findingId], references: [id], onDelete: Restrict)
+
+  @@index([findingId, createdAt])
+  @@map("finding_history")
+}
+
+model Remediation {
+  id           String            @id @default(uuid()) @db.Uuid
+  workspaceId  String            @db.Uuid
+  findingId    String            @db.Uuid
+  title        String            @db.VarChar(255)
+  description  String            @db.VarChar(4000)
+  status       RemediationStatus @default(OPEN)
+  assignedToId String?           @db.Uuid
+  dueAt        DateTime?         @db.Timestamptz(6)
+  createdAt    DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime          @updatedAt @db.Timestamptz(6)
+  workspace    Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  finding      Finding           @relation(fields: [findingId], references: [id], onDelete: Restrict)
+  assignedTo   User?             @relation("RemediationAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  comments     RemediationComment[]
+
+  @@index([workspaceId, status, createdAt])
+  @@map("remediations")
+}
+
+model RemediationComment {
+  id            String     @id @default(uuid()) @db.Uuid
+  remediationId String     @db.Uuid
+  authorId      String     @db.Uuid
+  body          String     @db.VarChar(4000)
+  createdAt     DateTime   @default(now()) @db.Timestamptz(6)
+  remediation   Remediation @relation(fields: [remediationId], references: [id], onDelete: Restrict)
+
+  @@index([remediationId, createdAt])
+  @@map("remediation_comments")
+}
+
+model Verification {
+  id             String              @id @default(uuid()) @db.Uuid
+  workspaceId    String              @db.Uuid
+  findingId      String              @db.Uuid
+  appVersionId   String              @db.Uuid
+  scanId          String             @db.Uuid
+  reviewerId     String              @db.Uuid
+  outcome        VerificationOutcome
+  conditions     Json
+  reviewerNotes  String?             @db.VarChar(2000)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(6)
+  workspace      Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  finding        Finding             @relation(fields: [findingId], references: [id], onDelete: Restrict)
+  appVersion     AppVersion          @relation(fields: [appVersionId], references: [id], onDelete: Restrict)
+  scan           Scan                @relation(fields: [scanId], references: [id], onDelete: Restrict)
+
+  @@index([workspaceId, findingId, createdAt])
+  @@map("verifications")
+}
+
+model Report {
+  id                  String       @id @default(uuid()) @db.Uuid
+  workspaceId         String       @db.Uuid
+  applicationId       String?      @db.Uuid
+  scanId              String?      @db.Uuid
+  requestedById       String       @db.Uuid
+  type                String       @db.VarChar(40)
+  format              ReportFormat
+  status              ReportStatus @default(QUEUED)
+  idempotencyKey      String?      @db.VarChar(128)
+  requestHash         String?      @db.VarChar(64)
+  options             Json
+  snapshotVersion     Int          @default(1)
+  storageKey          String?      @db.VarChar(255)
+  failureMessage      String?      @db.VarChar(500)
+  completedAt         DateTime?    @db.Timestamptz(6)
+  createdAt           DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime     @updatedAt @db.Timestamptz(6)
+  workspace           Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  application         Application? @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  scan                Scan?        @relation(fields: [scanId], references: [id], onDelete: Restrict)
+
+  @@index([workspaceId, createdAt])
+  @@unique([workspaceId, idempotencyKey])
+  @@map("reports")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  workspaceId  String   @db.Uuid
+  actorId      String?  @db.Uuid
+  action       String   @db.VarChar(100)
+  resourceType String   @db.VarChar(80)
+  resourceId   String   @db.Uuid
+  metadata     Json?
+  requestId    String?  @db.VarChar(80)
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  actor        User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+  @@index([resourceType, resourceId, createdAt])
+  @@map("audit_logs")
+}

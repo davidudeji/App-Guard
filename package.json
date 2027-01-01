@@ -2,11 +2,22 @@
   "name": "app-guard",
   "version": "0.1.0",
   "private": true,
+  "workspaces": [
+    "apps/api",
+    "packages/database"
+  ],
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "api:dev": "npm run build -w @appguard/database && npm run dev -w @appguard/api",
+    "api:build": "npm run build -w @appguard/database && npm run build -w @appguard/api",
+    "api:start": "npm run start -w @appguard/api",
+    "api:test": "npm run build -w @appguard/database && npm run test -w @appguard/api",
+    "build:all": "npm run build && npm run api:build",
+    "db:generate": "npm run generate -w @appguard/database",
+    "db:migrate": "npm run migrate -w @appguard/database"
   },
   "dependencies": {
     "lucide-react": "^1.98.0",

@@ -1365,3 +1365,13 @@ The AppGuard security implementation is complete for the MVP when:
 - Remaining risks and exceptions have owners, rationale, compensating controls, and review dates.
 
 **Product assurance statement:** AppGuard provides evidence-backed mobile security analysis and remediation tracking. A completed scan is not proof that an application is secure, and a reported fix is not verified until the required retest evidence supports that conclusion.
+
+---
+
+## 26. Phase 2 repository baseline and deployment gates
+
+The current backend baseline implements bcrypt password storage, short-lived signed bearer tokens backed by revocable database sessions, hashed one-time reset/invitation tokens with configured SMTP delivery, deny-by-default workspace role checks, non-disclosing tenant resource lookups, input DTO validation, request IDs, Helmet headers, bounded pagination, server-side file hashing, private local storage, ZIP path/symlink/size limits, persisted scan/report states, and transactional outbox records. Authentication is bearer-token based; browser cookies are not used, so browser CSRF protection is not applicable to these endpoints. Login/reset throttling is an in-process limiter and is not sufficient for a multi-instance production deployment.
+
+Local setup is documented in `apps/api/README.md`. The local Compose PostgreSQL and Mailpit services bind to loopback. Production must provide private PostgreSQL, TLS at the ingress, an authenticated SMTP relay, an access-controlled persistent `UPLOAD_DIR`, a high-entropy `AUTH_SECRET`, and a separate high-entropy worker credential.
+
+**This baseline is not production-ready for scanning or reporting.** It contains no scanner/report worker, queue publisher, sandbox/container policy, default-deny worker egress policy, malware scanner, APK signature verifier, complete APK metadata extractor, artifact retention/expiry worker, report renderer, shared distributed rate limiter, database RLS policies, backup/recovery runbook, or operational monitoring. Scan/report requests remain durably queued until the corresponding isolated worker is deployed; the API will not fabricate successful results. Do not expose internal worker callbacks outside a private authenticated service network. Before production launch, implement and test the omitted worker isolation, output validation, cleanup, rate-limit sharing, restore, retention, and monitoring controls.

@@ -19,6 +19,7 @@
 
 # production
 /build
+/.appguard-storage/
 
 # misc
 .DS_Store

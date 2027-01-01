@@ -1857,3 +1857,15 @@ AppGuard's database must preserve the history and evidence behind every security
 A finding is not merely a row in a scanner report. It is a persistent security issue with observations, evidence, classification, remediation attempts and verification history.
 
 **The database must make it possible to explain what was detected, when it was detected, why it was classified, what was done about it, and what evidence supports the final outcome.**
+
+---
+
+## 23. Phase 2 Prisma baseline
+
+The repository schema and initial migration are `packages/database/prisma/schema.prisma` and `packages/database/prisma/migrations/20270101160000_phase2_baseline/migration.sql`. The executable model contains users, revocable sessions, hashed password reset tokens, workspaces/members/invitations, applications/versions, private artifact upload metadata, scans/outbox events/engine runs, persistent findings and scan occurrences, taxonomy assignments, evidence/history, remediation/comments, verification attempts, reports, and audit events.
+
+The HTTP API exposes the uppercase enum values used by this schema. In particular, scan states are `QUEUED`, `UPLOAD_VALIDATING`, `EXTRACTING_METADATA`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED`, and `TIMED_OUT`; finding lifecycle and verification are independent. Prisma foreign keys and application transactions protect ordinary parent relationships. Tenant consistency across distinct parent IDs is checked in workspace-scoped API queries; PostgreSQL RLS is not currently enabled.
+
+The initial migration adds a PostgreSQL partial unique index for one active APK upload per version (`PENDING`, `UPLOADED`, `VALIDATING`, or `AVAILABLE`). The schema also scopes scan and report idempotency keys by workspace. The outbox is the durable handoff boundary, but a publisher/worker is not supplied, so queued jobs are not executed by this baseline.
+
+To apply locally, configure `DATABASE_URL`, start PostgreSQL with `docker compose up -d postgres`, then run `npm run db:migrate`; `npm run db:generate` regenerates Prisma Client. The API stores APK/report bytes under `UPLOAD_DIR`, outside the database. This baseline validates ZIP structure and an Android manifest entry but does not verify APK signatures or extract Android metadata; those checks belong to a separately isolated analysis/validation worker before production.

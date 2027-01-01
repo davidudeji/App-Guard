@@ -1153,9 +1153,17 @@ Request:
       "MOBSF": "x.y.z"
     },
     "configurationVersion": "standard-v1",
-    "notes": "Retest performed against the new release candidate."
+    "comparable": true,
+    "comparisonMethod": "Compared the target APK manifest and network policy against the original finding.",
+    "supportingEvidence": [
+      {
+        "source": "Manual manifest review",
+        "summary": "The target manifest no longer permits the insecure cleartext configuration.",
+        "artifactSha256": "sha256-of-the-retested-apk"
+      }
+    ]
   },
-  "reviewerNotes": "The original insecure configuration is no longer present in the inspected artifact."
+  "reviewerNotes": "The original insecure configuration is no longer present; I verified the target manifest and retest context."
 }
 ```
 
@@ -1175,6 +1183,7 @@ Rules:
 - The scan must be in a state that permits verification.
 - Record scanner versions, configuration, conditions, reviewer, timestamp, and supporting evidence.
 - `FIXED` requires sufficient comparable retest evidence.
+- In the current implementation, `FIXED` requires reviewer notes, `conditions.comparable`, a comparison method, and supporting evidence records containing a source, summary, and the target scan's authoritative artifact SHA-256. A completed scan that still contains the finding cannot be marked fixed.
 - A missing scanner alert alone MUST NOT establish `FIXED`.
 - If conditions are not sufficiently equivalent, use `INCONCLUSIVE`.
 - Verification records are immutable attempts. Corrections should create a new attempt or an audited amendment mechanism, not silently overwrite history.
@@ -1909,3 +1918,17 @@ The AppGuard API MVP is complete when:
 - OpenAPI documentation matches the deployed API.
 
 **API principle:** The API is the enforcement boundary for AppGuard's security and domain rules. The frontend may guide users, but it must never be trusted to enforce authorization, artifact validity, scan state, evidence quality, or verified remediation.
+
+---
+
+## 33. Phase 2 repository implementation baseline
+
+The current runnable backend is under `apps/api` and `packages/database`. It uses PostgreSQL/Prisma and the canonical tenant-prefixed routes from section 8.1. `GET /api/v1/auth/me` and the compatibility alias `GET /api/v1/users/me` return the authenticated profile. API errors are sanitized and carry a request ID; collection routes cap `pageSize` at 100. Swagger is available at `/api/v1/docs` outside production and is disabled in production.
+
+Authentication is local email/password with bcrypt password hashes, 15-minute HS256 bearer tokens, and server-side revocable sessions. Configure `AUTH_SECRET` to at least 32 random characters. Password reset and invitation tokens are single-use, stored as hashes, and sent through configured SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, optional paired credentials); their secrets are never returned by the API. Without SMTP configuration, these email-dependent operations return `503 EMAIL_DELIVERY_UNAVAILABLE`.
+
+The current storage adapter accepts one direct `PUT` to the returned `/api/v1/uploads/:uploadId/content` URL. The `Authorization: Upload <capability>` header is one-use in practice because upload state moves from `PENDING` after successful receipt; it expires after 15 minutes. Artifacts are held in private local storage, streamed to disk with a hard byte limit, hashed server-side, and checked for ZIP traversal/symlink/resource-limit violations and an `AndroidManifest.xml` entry before the version becomes `READY`. The client-supplied MIME type and hash are not trusted. Downloads are streamed through the authenticated API after workspace authorization.
+
+Scan and report acceptance is durable: the database row and outbox event commit together, and `202` means queued—not completed. A dedicated scanner/report worker, queue publisher, Android signing verification, APK package/version extraction, raw scanner output archival, report renderer, and expired-file cleanup are not included in this repository baseline. Until those isolated workers are deployed, scans/reports remain queued; the API does not claim analysis or report generation succeeded. The authenticated internal worker callbacks are under `/api/v1/internal/v1` and require a separate `WORKER_TOKEN`; production networking must also restrict them. A completed scan callback must supply extracted package/version metadata matching the registered version, normalized findings, evidence provenance, and a terminal result. Report download returns `409` until a worker has stored a completed report artifact.
+
+`npm run api:build` and `npm run api:test` build and test the backend. See `apps/api/README.md` for local PostgreSQL, Mailpit, migration, and run instructions.
