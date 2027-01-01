@@ -3,15 +3,17 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-require("dotenv/config");
+const dotenv_1 = __importDefault(require("dotenv"));
 require("reflect-metadata");
 const node_crypto_1 = require("node:crypto");
+const node_path_1 = require("node:path");
 const core_1 = require("@nestjs/core");
 const common_1 = require("@nestjs/common");
 const helmet_1 = __importDefault(require("helmet"));
 const express_1 = require("express");
 const swagger_1 = require("@nestjs/swagger");
 const app_module_1 = require("./app.module");
+dotenv_1.default.config({ path: (0, node_path_1.resolve)(__dirname, "../../../.env") });
 async function bootstrap() {
     if (!process.env.DATABASE_URL) {
         throw new Error("DATABASE_URL is required; configure PostgreSQL before starting the API.");

@@ -850,9 +850,12 @@ let ApiController = class ApiController {
         if (typeof key !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(key)) {
             bad("A valid Idempotency-Key header is required for scan creation.");
         }
-        const engines = dto.engines ?? ["MOBSF", "MANIFEST_ANALYSIS", "DEPENDENCY_ANALYSIS"];
+        const engines = dto.engines ?? ["MOBSF"];
         if (engines.length < 1 || engines.length > 5 || engines.some((engine) => !PROFILE_ENGINES.has(engine)) || new Set(engines).size !== engines.length) {
             bad("One or more scan engines are not supported.");
+        }
+        if (engines.some((engine) => engine !== "MOBSF")) {
+            fail(422, "ENGINE_NOT_AVAILABLE", "Only the MobSF engine is currently available.");
         }
         const version = await this.db.appVersion.findFirst({
             where: { id: versionId, workspaceId, status: "READY" },
@@ -1422,6 +1425,89 @@ let ApiController = class ApiController {
         ]);
         return pageResult(items, page, pageSize, total);
     }
+    async nextWorkerScan(request) {
+        this.requireWorker(request);
+        const scan = await this.db.scan.findFirst({
+            where: { status: "QUEUED" },
+            orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
+            include: {
+                application: { select: { id: true, name: true, packageName: true } },
+                version: { select: { id: true, versionName: true, versionCode: true } },
+                artifact: { select: { id: true, storageKey: true, sha256: true, actualSize: true, status: true } },
+            },
+        });
+        if (!scan)
+            return { scan: null };
+        if (scan.artifact.status !== "AVAILABLE" || !scan.artifact.sha256) {
+            await this.db.$transaction(async (tx) => {
+                const failed = await tx.scan.updateMany({
+                    where: { id: scan.id, status: "QUEUED" },
+                    data: {
+                        status: "FAILED",
+                        completedAt: new Date(),
+                        failureCode: "ARTIFACT_NOT_AVAILABLE",
+                        failureMessage: "The scan artifact was not accepted.",
+                    },
+                });
+                if (failed.count) {
+                    await this.audit(scan.workspaceId, null, "scan.failed", "scan", scan.id, undefined, { failureCode: "ARTIFACT_NOT_AVAILABLE" }, tx);
+                }
+            });
+            return { scan: null };
+        }
+        const claimed = await this.db.$transaction(async (tx) => {
+            const result = await tx.scan.updateMany({
+                where: { id: scan.id, status: "QUEUED" },
+                data: { status: "UPLOAD_VALIDATING", startedAt: new Date() },
+            });
+            if (!result.count)
+                return false;
+            await tx.outboxEvent.create({
+                data: {
+                    workspaceId: scan.workspaceId,
+                    aggregateType: "scan",
+                    aggregateId: scan.id,
+                    eventType: "scan.worker_claimed",
+                    payload: { scanId: scan.id },
+                },
+            });
+            await this.audit(scan.workspaceId, null, "scan.worker_claimed", "scan", scan.id, undefined, undefined, tx);
+            return true;
+        });
+        if (!claimed)
+            return { scan: null };
+        return {
+            scan: {
+                id: scan.id,
+                workspaceId: scan.workspaceId,
+                applicationId: scan.applicationId,
+                versionId: scan.versionId,
+                scanProfile: scan.scanProfile,
+                engines: scan.engines,
+                artifact: {
+                    id: scan.artifact.id,
+                    sha256: scan.artifact.sha256,
+                    size: scan.artifact.actualSize ? String(scan.artifact.actualSize) : null,
+                },
+                application: scan.application,
+                version: scan.version,
+            },
+        };
+    }
+    async downloadWorkerArtifact(scanId, request, response) {
+        this.requireWorker(request);
+        uuid(scanId, "scanId");
+        const scan = await this.db.scan.findFirst({
+            where: { id: scanId },
+            include: { artifact: { select: { storageKey: true, sha256: true, status: true } } },
+        });
+        if (!scan || scan.artifact.status !== "AVAILABLE")
+            missing();
+        response.setHeader("Cache-Control", "private, no-store");
+        response.setHeader("Content-Type", "application/vnd.android.package-archive");
+        response.setHeader("X-Artifact-SHA256", scan.artifact.sha256 ?? "");
+        return response.sendFile(scan.artifact.storageKey, { root: storageRoot() });
+    }
     async workerStage(scanId, body, request) {
         this.requireWorker(request);
         uuid(scanId, "scanId");
@@ -1456,8 +1542,13 @@ let ApiController = class ApiController {
             const findingCount = await this.db.scanFinding.count({ where: { scanId } });
             return { scanId, status: scan.status, findingCount };
         }
-        if (scan.status !== "RUNNING")
-            conflict("Worker results can only complete a running scan.");
+        const target = dto.status;
+        if (!(0, security_1.canTransitionScan)(scan.status, target)) {
+            conflict("The worker result is not allowed from the current scan state.");
+        }
+        if (target === "COMPLETED" && scan.status !== "RUNNING") {
+            conflict("A scan can only complete while running.");
+        }
         if (dto.status === "COMPLETED" &&
             (!dto.findings ||
                 !dto.packageName ||
@@ -1643,11 +1734,8 @@ let ApiController = class ApiController {
                     }
                 }
             }
-            const target = dto.status;
-            if (!(0, security_1.canTransitionScan)("RUNNING", target))
-                conflict("The terminal scan transition is not allowed.");
-            await tx.scan.update({
-                where: { id: scanId },
+            const transitioned = await tx.scan.updateMany({
+                where: { id: scanId, status: scan.status },
                 data: {
                     status: target,
                     completedAt: new Date(),
@@ -1655,6 +1743,8 @@ let ApiController = class ApiController {
                     failureMessage: target === "COMPLETED" ? null : (dto.warnings?.[0] ?? "Worker terminated the scan."),
                 },
             });
+            if (!transitioned.count)
+                conflict("The scan result was already committed.");
             await tx.outboxEvent.create({
                 data: { workspaceId: scan.workspaceId, aggregateType: "scan", aggregateId: scanId, eventType: `scan.${target.toLowerCase()}`, payload: { scanId, status: target, findingCount: normalized?.length ?? 0 } },
             });
@@ -2244,6 +2334,25 @@ __decorate([
     __metadata("design:paramtypes", [Object, String, Object]),
     __metadata("design:returntype", Promise)
 ], ApiController.prototype, "auditLogs", null);
+__decorate([
+    (0, http_1.Public)(),
+    (0, common_1.Get)("internal/v1/scans/next"),
+    (0, common_1.HttpCode)(200),
+    __param(0, (0, common_1.Req)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object]),
+    __metadata("design:returntype", Promise)
+], ApiController.prototype, "nextWorkerScan", null);
+__decorate([
+    (0, http_1.Public)(),
+    (0, common_1.Get)("internal/v1/scans/:scanId/artifact"),
+    __param(0, (0, common_1.Param)("scanId")),
+    __param(1, (0, common_1.Req)()),
+    __param(2, (0, common_1.Res)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Object, Object]),
+    __metadata("design:returntype", Promise)
+], ApiController.prototype, "downloadWorkerArtifact", null);
 __decorate([
     (0, http_1.Public)(),
     (0, common_1.Post)("internal/v1/scans/:scanId/stage"),

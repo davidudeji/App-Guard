@@ -68,6 +68,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [securityOpen, setSecurityOpen] = useState(true);
   const [workspaceOpen, setWorkspaceOpen] = useState(true);
 
+  if (pathname === "/") {
+    return <>{children}</>;
+  }
+
   const navigation = (
     <>
       <div className="brand">
