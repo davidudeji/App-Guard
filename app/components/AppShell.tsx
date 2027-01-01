@@ -78,10 +78,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <div className="workspace-switcher" role="button" tabIndex={0}>
-        <div className="workspace-avatar">NW</div>
+        <div className="workspace-avatar">NS</div>
         <div className="workspace-copy">
           <span>Workspace</span>
-          <strong>Not connected</strong>
+        <strong>Northwind Security</strong>
         </div>
         <ChevronDown aria-hidden="true" size={16} />
       </div>

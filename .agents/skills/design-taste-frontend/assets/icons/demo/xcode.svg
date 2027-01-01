@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 262" width="256" height="262"><defs>
+        <linearGradient x1="49.997009%" y1="100.064806%" x2="49.997009%" y2="-0.0159521436%" id="linearGradient-1">
+            <stop stop-color="#1578E4" offset="0%"></stop>
+            <stop stop-color="#00C3F2" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="51.6818182%" y1="99.5466667%" x2="51.6818182%" y2="-0.213333333%" id="linearGradient-2">
+            <stop stop-color="#1492E7" offset="0%"></stop>
+            <stop stop-color="#DBEDFB" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="47.1%" y1="99.5466667%" x2="47.1%" y2="-0.213333333%" id="linearGradient-3">
+            <stop stop-color="#1492E7" offset="0%"></stop>
+            <stop stop-color="#DBEDFB" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="49.7%" y1="99.5466667%" x2="49.7%" y2="-0.213333333%" id="linearGradient-4">
+            <stop stop-color="#1492E7" offset="0%"></stop>
+            <stop stop-color="#DBEDFB" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="50.2%" y1="99.5466667%" x2="50.2%" y2="-0.213333333%" id="linearGradient-5">
+            <stop stop-color="#1492E7" offset="0%"></stop>
+            <stop stop-color="#DBEDFB" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="45.8%" y1="99.5466667%" x2="45.8%" y2="-0.213333333%" id="linearGradient-6">
+            <stop stop-color="#1492E7" offset="0%"></stop>
+            <stop stop-color="#DBEDFB" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="46.9166667%" y1="99.5466667%" x2="46.9166667%" y2="-0.213333333%" id="linearGradient-7">
+            <stop stop-color="#1492E7" offset="0%"></stop>
+            <stop stop-color="#DBEDFB" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="51.2%" y1="99.5466667%" x2="51.2%" y2="-0.213333333%" id="linearGradient-8">
+            <stop stop-color="#1492E7" offset="0%"></stop>
+            <stop stop-color="#DBEDFB" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="52.6%" y1="99.5466667%" x2="52.6%" y2="-0.213333333%" id="linearGradient-9">
+            <stop stop-color="#1492E7" offset="0%"></stop>
+            <stop stop-color="#DBEDFB" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="48.0454545%" y1="99.5466667%" x2="48.0454545%" y2="-0.213333333%" id="linearGradient-10">
+            <stop stop-color="#1492E7" offset="0%"></stop>
+            <stop stop-color="#DBEDFB" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="49.9484144%" y1="99.9428385%" x2="49.9484144%" y2="0.0384870991%" id="linearGradient-11">
+            <stop stop-color="#1285E7" offset="0%"></stop>
+            <stop stop-color="#00B5EF" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="66.5598353%" y1="100.134948%" x2="33.1852289%" y2="0.0968858131%" id="linearGradient-12">
+            <stop stop-color="#2B90E7" offset="0%"></stop>
+            <stop stop-color="#00B6EF" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="66.7683223%" y1="100.21273%" x2="33.1888392%" y2="0.149078727%" id="linearGradient-13">
+            <stop stop-color="#3795EA" offset="0%"></stop>
+            <stop stop-color="#49C4F2" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="66.7432345%" y1="99.892916%" x2="33.2548494%" y2="0.153212521%" id="linearGradient-14">
+            <stop stop-color="#3696EA" offset="0%"></stop>
+            <stop stop-color="#90D9F6" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="66.8180557%" y1="99.8862876%" x2="33.3245853%" y2="-0.0886287625%" id="linearGradient-15">
+            <stop stop-color="#3097EA" offset="0%"></stop>
+            <stop stop-color="#B5E5F9" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="66.8369893%" y1="99.9757366%" x2="33.3877313%" y2="-0.110918544%" id="linearGradient-16">
+            <stop stop-color="#3A98EA" offset="0%"></stop>
+            <stop stop-color="#BCE7FA" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="1.22727273%" y1="67.6060606%" x2="99.3484848%" y2="31.5550964%" id="linearGradient-17">
+            <stop stop-color="#00A4EC" offset="0%"></stop>
+            <stop stop-color="#B9DFF6" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="-0.196969697%" y1="66.3471074%" x2="97.9090909%" y2="29.437787%" id="linearGradient-18">
+            <stop stop-color="#00A4EC" offset="0%"></stop>
+            <stop stop-color="#B9DFF6" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="-4.09090909%" y1="62.7460315%" x2="93.3939394%" y2="25.8463787%" id="linearGradient-19">
+            <stop stop-color="#00B4EF" offset="0%"></stop>
+            <stop stop-color="#C3E9FA" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="-3.99640072%" y1="62.6507421%" x2="91.1817636%" y2="26.5673709%" id="linearGradient-20">
+            <stop stop-color="#00B4EF" offset="0%"></stop>
+            <stop stop-color="#C3E9FA" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="50.0413752%" y1="100.188302%" x2="50.0413752%" y2="-0.0337564272%" id="linearGradient-21">
+            <stop stop-color="#1285E7" offset="0%"></stop>
+            <stop stop-color="#00B5EF" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="33.3279318%" y1="100.227036%" x2="66.9185923%" y2="0.0190641248%" id="linearGradient-22">
+            <stop stop-color="#3194E9" offset="0%"></stop>
+            <stop stop-color="#71CFF4" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="33.2667273%" y1="100.304858%" x2="66.8501048%" y2="0.227805695%" id="linearGradient-23">
+            <stop stop-color="#5AA6EC" offset="0%"></stop>
+            <stop stop-color="#A2DEF8" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="33.2984646%" y1="99.8105437%" x2="66.6919818%" y2="0.0708401977%" id="linearGradient-24">
+            <stop stop-color="#66ABEE" offset="0%"></stop>
+            <stop stop-color="#BEE8FA" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="33.1742352%" y1="99.9698492%" x2="66.7800056%" y2="-0.172529313%" id="linearGradient-25">
+            <stop stop-color="#7BB6F0" offset="0%"></stop>
+            <stop stop-color="#B1E3F9" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="33.2024185%" y1="99.9514731%" x2="66.5685326%" y2="-0.187175043%" id="linearGradient-26">
+            <stop stop-color="#5AA6EC" offset="0%"></stop>
+            <stop stop-color="#AFE3F9" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="8.38329875%" y1="26.3755789%" x2="104.985154%" y2="63.3655682%" id="linearGradient-27">
+            <stop stop-color="#C1E7FA" offset="0%"></stop>
+            <stop stop-color="#89D4F5" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="6.80597015%" y1="27.8330469%" x2="103.462687%" y2="62.708304%" id="linearGradient-28">
+            <stop stop-color="#C1E7FA" offset="0%"></stop>
+            <stop stop-color="#89D4F5" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="5.56716418%" y1="29.4954333%" x2="102.208955%" y2="63.6362219%" id="linearGradient-29">
+            <stop stop-color="#C1E7FA" offset="0%"></stop>
+            <stop stop-color="#89D4F5" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="3.89552239%" y1="29.9521051%" x2="100.537313%" y2="64.1020272%" id="linearGradient-30">
+            <stop stop-color="#B0DFF8" offset="0%"></stop>
+            <stop stop-color="#52BDF2" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="3.73134328%" y1="31.3129873%" x2="100.402985%" y2="65.4629093%" id="linearGradient-31">
+            <stop stop-color="#B4DEF8" offset="0%"></stop>
+            <stop stop-color="#4EB5F0" offset="100%"></stop>
+        </linearGradient>
+        <linear
